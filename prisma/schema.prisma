@@ -1,0 +1,206 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  MEMBER
+}
+
+enum ProjectStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum RespondentFieldType {
+  TEXT
+  TEXTAREA
+  NUMBER
+  SELECT
+}
+
+enum SessionStatus {
+  ACTIVE
+  COMPLETED
+  ABANDONED
+}
+
+enum PromptType {
+  MAIN
+  FOLLOWUP
+}
+
+enum QuestionType {
+  OPEN
+  SINGLE
+  MULTI
+}
+
+enum IntegrationProvider {
+  DOUBAO
+  XFYUN_ASR
+}
+
+model User {
+  id             String              @id @default(cuid())
+  name           String
+  email          String              @unique
+  passwordHash   String
+  role           UserRole            @default(MEMBER)
+  isDisabled     Boolean             @default(false)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  projectsOwned  Project[]           @relation("ProjectCreator")
+  updatedConfigs IntegrationConfig[] @relation("IntegrationConfigUpdater")
+}
+
+model Project {
+  id                      String             @id @default(cuid())
+  name                    String
+  objective               String
+  background              String
+  interviewerPrompt       String             @default("")
+  introText               String
+  consentText             String
+  closingText             String
+  status                  ProjectStatus      @default(DRAFT)
+  maxFollowUpsPerQuestion Int                @default(1)
+  createdById             String
+  createdBy               User               @relation("ProjectCreator", fields: [createdById], references: [id])
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+  questions               ProjectQuestion[]
+  respondentFields        RespondentField[]
+  shareLinks              ShareLink[]
+  sessions                InterviewSession[]
+  analysisSnapshots       AnalysisSnapshot[]
+}
+
+model ProjectQuestion {
+  id           String       @id @default(cuid())
+  projectId    String
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  order        Int
+  text         String
+  questionType QuestionType @default(OPEN)
+  aiHint       String?
+  imageUrl     String?
+  optionsJson  String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@unique([projectId, order])
+}
+
+model RespondentField {
+  id          String              @id @default(cuid())
+  projectId   String
+  project     Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  key         String
+  label       String
+  type        RespondentFieldType @default(TEXT)
+  required    Boolean             @default(false)
+  placeholder String?
+  optionsJson String?
+  order       Int
+  createdAt   DateTime            @default(now())
+
+  @@unique([projectId, key])
+  @@unique([projectId, order])
+}
+
+model ShareLink {
+  id          String             @id @default(cuid())
+  projectId   String
+  project     Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code        String             @unique
+  label       String?
+  isActive    Boolean            @default(true)
+  expiresAt   DateTime?
+  maxSessions Int?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  sessions    InterviewSession[]
+}
+
+model InterviewSession {
+  id                    String           @id @default(cuid())
+  projectId             String
+  project               Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  shareLinkId           String
+  shareLink             ShareLink        @relation(fields: [shareLinkId], references: [id], onDelete: Cascade)
+  publicToken           String           @unique
+  respondentName        String?
+  respondentMetaJson    String?
+  status                SessionStatus    @default(ACTIVE)
+  startedAt             DateTime         @default(now())
+  endedAt               DateTime?
+  lastActivityAt        DateTime         @default(now())
+  currentQuestionIndex  Int              @default(0)
+  currentPromptText     String
+  currentPromptType     PromptType       @default(MAIN)
+  currentFollowUpCount  Int              @default(0)
+  summaryText           String?
+  questionSummariesJson String?
+  tagsJson              String?
+  turns                 InterviewTurn[]
+  audioAssets           AudioAsset[]
+
+  @@index([projectId, status])
+}
+
+model InterviewTurn {
+  id             String            @id @default(cuid())
+  sessionId      String
+  session        InterviewSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  questionIndex  Int
+  askedPrompt    String
+  promptType     PromptType
+  answerText     String
+  audioAssetId   String?
+  audioAsset     AudioAsset?       @relation(fields: [audioAssetId], references: [id], onDelete: SetNull)
+  aiDecisionJson String?
+  createdAt      DateTime          @default(now())
+
+  @@index([sessionId, createdAt])
+}
+
+model AudioAsset {
+  id               String            @id @default(cuid())
+  sessionId        String?
+  session          InterviewSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  filePath         String
+  mimeType         String
+  sizeBytes        Int
+  originalFileName String
+  transcriptText   String?
+  provider         String?
+  createdAt        DateTime          @default(now())
+  turns            InterviewTurn[]
+}
+
+model AnalysisSnapshot {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  metricsJson String
+  createdAt   DateTime @default(now())
+}
+
+model IntegrationConfig {
+  id              String              @id @default(cuid())
+  provider        IntegrationProvider @unique
+  baseUrl         String?
+  modelOrEndpoint String?
+  encryptedSecret String?
+  isEnabled       Boolean             @default(false)
+  updatedById     String?
+  updatedBy       User?               @relation("IntegrationConfigUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+}
