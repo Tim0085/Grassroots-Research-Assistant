@@ -921,3 +921,45 @@ npm test
 - 题目展示已经从“只显示文字”升级为“支持腾讯云播报”
 
 这也是当前版本相比旧版最重要的体验提升。
+
+---
+
+## 20. Windows 启动器
+
+如果你在 Windows 上本地使用这个项目，现在可以直接双击根目录下的 `启动项目.bat`，不需要手动打开 VS Code 再执行 `npm run dev`。
+
+启动器会自动完成以下自检：
+
+- 检查是否已安装 `Node.js` 和 `npm`
+- 检查 `Node.js` 主版本是否至少为 20
+- 检查 `.env` 是否存在；如果不存在，会根据 `.env.example` 自动创建
+- 检查依赖是否已安装；缺失时会自动执行 `npm install`
+- 检查 Prisma Client 是否已生成；缺失时会自动执行 `npm run db:generate`
+- 检查本地 SQLite 数据库是否存在；缺失时会自动执行 `npm run db:push`
+- 检查 3000 端口是否可用；如果被占用，会自动顺延寻找可用端口
+- 在开发服务真正可访问后，自动打开浏览器并跳转到本地项目页面（默认是 `http://localhost:3000`）
+
+相关文件：
+
+- `启动项目.bat`
+- `scripts/start-dev.ps1`
+- `关闭项目.bat`
+- `scripts/stop-dev.ps1`
+
+如果你只想测试环境，不想真正启动开发服务器，可以在 PowerShell 中执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\start-dev.ps1 -SkipStart
+```
+
+关闭项目时，可以直接双击：
+
+- `关闭项目.bat`
+
+关闭器会优先读取启动器记录的端口并停止对应开发服务；如果没有记录，它会尝试在 `3000–3019` 之间识别 Node 开发服务。
+
+如果你想先预览关闭目标，也可以执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\stop-dev.ps1 -Preview
+```
