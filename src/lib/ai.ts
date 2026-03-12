@@ -1,13 +1,9 @@
 ﻿import { IntegrationProvider, type ProjectQuestion } from "@prisma/client";
 import { parseDoubaoJsonResponse } from "./doubao-json";
+import { stabilizeFollowUpDecision, type AnswerHistory } from "./follow-up-decision";
 import { getRuntimeIntegrationConfig } from "@/lib/integrations";
 import type { FollowUpDecision } from "@/lib/interview-engine";
 import { normalizeInterviewerPrompt } from "@/lib/interviewer-prompt";
-
-type AnswerHistory = {
-  askedPrompt: string;
-  answerText: string;
-};
 
 type SessionAnalysis = {
   summary: string;
@@ -35,31 +31,6 @@ function extractTags(text: string) {
     .filter((item) => item.length >= 2);
 
   return [...new Set(matches)].slice(0, 6);
-}
-
-function fallbackDecision(question: string, history: AnswerHistory[], maxFollowUps: number): FollowUpDecision {
-  const latestAnswer = history.at(-1)?.answerText ?? "";
-  const totalLength = history.map((item) => item.answerText).join(" ").length;
-  const askedFollowUps = Math.max(0, history.length - 1);
-  const needsDetail = latestAnswer.length < 40 || totalLength < 80;
-
-  if (needsDetail && askedFollowUps < maxFollowUps) {
-    return {
-      shouldFollowUp: true,
-      followUpQuestion: `请围绕“${question}”再说得具体一些，例如经历、原因或例子。`,
-      summary: latestAnswer.slice(0, 60) || "受访者回答较短，仍需补充。",
-      tags: extractTags(latestAnswer),
-      reason: "当前回答信息量不足，适合继续追问。",
-    };
-  }
-
-  return {
-    shouldFollowUp: false,
-    followUpQuestion: null,
-    summary: history.map((item) => item.answerText).join(" ").slice(0, 120),
-    tags: extractTags(history.map((item) => item.answerText).join(" ")),
-    reason: "当前主问题已经获得足够信息，可以进入下一题。",
-  };
 }
 
 function stringifyError(error: unknown) {
@@ -218,7 +189,7 @@ export async function decideFollowUp(input: {
         {
           role: "system",
           content:
-            "你是一名社会调查访谈助手。请根据研究背景、提问风格、当前主问题与历史回答，判断是否需要继续追问。追问问题优先使用短句，不要一口气堆很多并列成分；如果需要举例，也尽量拆成更自然的两句。请只输出 JSON 对象，不要输出 Markdown 代码块，不要补充解释。字段必须包含 shouldFollowUp(boolean)、followUpQuestion(string|null)、summary(string)、tags(string[])、reason(string)。当回答已经充分时，shouldFollowUp 必须为 false。",
+            "你是一名社会调查访谈助手。请根据研究背景、提问风格、当前主问题与历史回答，判断是否需要继续追问。追问问题优先使用短句，不要一口气堆很多并列成分；如果需要举例，也尽量拆成更自然的两句。如果回答明显过短、敷衍、拒答、含糊不清，或只给出“有/没有/不知道/不清楚/不方便说/还行/一般”等低信息量内容，并且还没达到追问上限，通常应继续追问。请只输出 JSON 对象，不要输出 Markdown 代码块，不要补充解释。字段必须包含 shouldFollowUp(boolean)、followUpQuestion(string|null)、summary(string)、tags(string[])、reason(string)。当回答已经充分时，shouldFollowUp 必须为 false。",
         },
         {
           role: "user",
@@ -237,17 +208,22 @@ export async function decideFollowUp(input: {
     );
 
     if (result) {
-      return {
-        ...result,
-        followUpQuestion: result.followUpQuestion?.trim() || null,
-        tags: Array.isArray(result.tags) ? result.tags.slice(0, 8) : [],
-      };
+      return stabilizeFollowUpDecision({
+        question: input.currentQuestion,
+        history: input.history,
+        maxFollowUps: input.maxFollowUps,
+        decision: result,
+      });
     }
   } catch (error) {
     logAiFailure("decideFollowUp", error);
   }
 
-  return fallbackDecision(input.currentQuestion, input.history, input.maxFollowUps);
+  return stabilizeFollowUpDecision({
+    question: input.currentQuestion,
+    history: input.history,
+    maxFollowUps: input.maxFollowUps,
+  });
 }
 
 export async function summarizeSession(input: {
@@ -312,3 +288,5 @@ export async function summarizeSession(input: {
     quotes: input.turns.map((item) => item.answerText).filter(Boolean).slice(0, 3),
   };
 }
+
+

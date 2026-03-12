@@ -158,46 +158,77 @@ function getTencentSpeechEnvConfig(): TencentSpeechRuntimeConfig {
   };
 }
 
+function getStoredDoubaoConfig(dbConfig: {
+  baseUrl: string | null;
+  modelOrEndpoint: string | null;
+  encryptedSecret: string | null;
+  isEnabled: boolean;
+} | null): DoubaoRuntimeConfig | null {
+  if (!dbConfig) {
+    return null;
+  }
+
+  const apiKey = decryptSecret(dbConfig.encryptedSecret);
+  if (!apiKey || !dbConfig.modelOrEndpoint) {
+    return null;
+  }
+
+  return {
+    provider: "DOUBAO",
+    source: "database",
+    isEnabled: dbConfig.isEnabled,
+    baseUrl: dbConfig.baseUrl ?? DEFAULT_DOUBAO_BASE_URL,
+    modelOrEndpoint: dbConfig.modelOrEndpoint,
+    apiKey,
+  };
+}
+
+function getStoredTencentSpeechConfig(dbConfig: {
+  encryptedSecret: string | null;
+  extraJson: string | null;
+  isEnabled: boolean;
+} | null): TencentSpeechRuntimeConfig | null {
+  if (!dbConfig) {
+    return null;
+  }
+
+  const secrets = parseTencentSpeechSecretPayload(decryptSecret(dbConfig.encryptedSecret));
+  const extra = parseTencentSpeechExtraConfig(dbConfig.extraJson);
+
+  if (!secrets.secretId || !secrets.secretKey || !extra.appId) {
+    return null;
+  }
+
+  return {
+    provider: "TENCENT_SPEECH",
+    source: "database",
+    isEnabled: dbConfig.isEnabled,
+    appId: extra.appId,
+    secretId: secrets.secretId,
+    secretKey: secrets.secretKey,
+    region: extra.region,
+    asrEngineModel: extra.asrEngineModel,
+    ttsVoiceType: extra.ttsVoiceType,
+    ttsSpeed: extra.ttsSpeed,
+    ttsSampleRate: extra.ttsSampleRate,
+  };
+}
+
 export async function getRuntimeIntegrationConfig(provider: IntegrationProvider): Promise<RuntimeIntegrationConfig> {
   const dbConfig = await prisma.integrationConfig.findUnique({ where: { provider } });
 
   if (provider === IntegrationProvider.DOUBAO) {
-    if (dbConfig?.isEnabled) {
-      const apiKey = decryptSecret(dbConfig.encryptedSecret);
-      if (apiKey && dbConfig.modelOrEndpoint) {
-        return {
-          provider: "DOUBAO",
-          source: "database",
-          isEnabled: true,
-          baseUrl: dbConfig.baseUrl ?? DEFAULT_DOUBAO_BASE_URL,
-          modelOrEndpoint: dbConfig.modelOrEndpoint,
-          apiKey,
-        };
-      }
+    const storedConfig = getStoredDoubaoConfig(dbConfig);
+    if (dbConfig?.isEnabled && storedConfig) {
+      return storedConfig;
     }
 
     return getDoubaoEnvConfig();
   }
 
-  if (dbConfig?.isEnabled) {
-    const secrets = parseTencentSpeechSecretPayload(decryptSecret(dbConfig.encryptedSecret));
-    const extra = parseTencentSpeechExtraConfig(dbConfig.extraJson);
-
-    if (secrets.secretId && secrets.secretKey && extra.appId) {
-      return {
-        provider: "TENCENT_SPEECH",
-        source: "database",
-        isEnabled: true,
-        appId: extra.appId,
-        secretId: secrets.secretId,
-        secretKey: secrets.secretKey,
-        region: extra.region,
-        asrEngineModel: extra.asrEngineModel,
-        ttsVoiceType: extra.ttsVoiceType,
-        ttsSpeed: extra.ttsSpeed,
-        ttsSampleRate: extra.ttsSampleRate,
-      };
-    }
+  const storedConfig = getStoredTencentSpeechConfig(dbConfig);
+  if (dbConfig?.isEnabled && storedConfig) {
+    return storedConfig;
   }
 
   return getTencentSpeechEnvConfig();
@@ -328,10 +359,12 @@ export async function saveIntegrationConfig(input: SaveIntegrationInput) {
 
 export async function testIntegrationConnection(input: TestIntegrationInput) {
   if (input.provider === "DOUBAO") {
-    const existing = await getRuntimeIntegrationConfig(IntegrationProvider.DOUBAO);
-    const baseUrl = input.baseUrl?.trim() || (existing.provider === "DOUBAO" ? existing.baseUrl : null) || DEFAULT_DOUBAO_BASE_URL;
-    const modelOrEndpoint = input.modelOrEndpoint?.trim() || (existing.provider === "DOUBAO" ? existing.modelOrEndpoint : null);
-    const apiKey = input.apiKey?.trim() || (existing.provider === "DOUBAO" ? existing.apiKey : null);
+    const existingRow = await prisma.integrationConfig.findUnique({ where: { provider: IntegrationProvider.DOUBAO } });
+    const storedConfig = getStoredDoubaoConfig(existingRow);
+    const envConfig = storedConfig ? null : getDoubaoEnvConfig();
+    const baseUrl = input.baseUrl?.trim() || storedConfig?.baseUrl || envConfig?.baseUrl || DEFAULT_DOUBAO_BASE_URL;
+    const modelOrEndpoint = input.modelOrEndpoint?.trim() || storedConfig?.modelOrEndpoint || envConfig?.modelOrEndpoint;
+    const apiKey = input.apiKey?.trim() || storedConfig?.apiKey || envConfig?.apiKey;
     const prompt = input.prompt?.trim() || "你是谁？";
 
     if (!baseUrl || !modelOrEndpoint || !apiKey) {
@@ -389,19 +422,21 @@ export async function testIntegrationConnection(input: TestIntegrationInput) {
     }
   }
 
-  const existing = await getRuntimeIntegrationConfig(IntegrationProvider.TENCENT_SPEECH);
+  const existingRow = await prisma.integrationConfig.findUnique({ where: { provider: IntegrationProvider.TENCENT_SPEECH } });
+  const storedConfig = getStoredTencentSpeechConfig(existingRow);
+  const envConfig = storedConfig ? null : getTencentSpeechEnvConfig();
   const config = {
     provider: "TENCENT_SPEECH" as const,
-    source: existing.provider === "TENCENT_SPEECH" ? existing.source : "none",
+    source: storedConfig?.source ?? envConfig?.source ?? "none",
     isEnabled: true,
-    appId: input.appId?.trim() || (existing.provider === "TENCENT_SPEECH" ? existing.appId : null),
-    secretId: input.secretId?.trim() || (existing.provider === "TENCENT_SPEECH" ? existing.secretId : null),
-    secretKey: input.secretKey?.trim() || (existing.provider === "TENCENT_SPEECH" ? existing.secretKey : null),
-    region: input.region?.trim() || (existing.provider === "TENCENT_SPEECH" ? existing.region : DEFAULT_TENCENT_SPEECH_REGION),
-    asrEngineModel: input.asrEngineModel?.trim() || (existing.provider === "TENCENT_SPEECH" ? existing.asrEngineModel : DEFAULT_TENCENT_ASR_ENGINE_MODEL),
-    ttsVoiceType: Number(input.ttsVoiceType) || (existing.provider === "TENCENT_SPEECH" ? existing.ttsVoiceType : DEFAULT_TENCENT_TTS_VOICE_TYPE),
-    ttsSpeed: Number(input.ttsSpeed) || (existing.provider === "TENCENT_SPEECH" ? existing.ttsSpeed : DEFAULT_TENCENT_TTS_SPEED),
-    ttsSampleRate: Number(input.ttsSampleRate) || (existing.provider === "TENCENT_SPEECH" ? existing.ttsSampleRate : DEFAULT_TENCENT_TTS_SAMPLE_RATE),
+    appId: input.appId?.trim() || storedConfig?.appId || envConfig?.appId || null,
+    secretId: input.secretId?.trim() || storedConfig?.secretId || envConfig?.secretId || null,
+    secretKey: input.secretKey?.trim() || storedConfig?.secretKey || envConfig?.secretKey || null,
+    region: input.region?.trim() || storedConfig?.region || envConfig?.region || DEFAULT_TENCENT_SPEECH_REGION,
+    asrEngineModel: input.asrEngineModel?.trim() || storedConfig?.asrEngineModel || envConfig?.asrEngineModel || DEFAULT_TENCENT_ASR_ENGINE_MODEL,
+    ttsVoiceType: Number(input.ttsVoiceType) || storedConfig?.ttsVoiceType || envConfig?.ttsVoiceType || DEFAULT_TENCENT_TTS_VOICE_TYPE,
+    ttsSpeed: Number(input.ttsSpeed) || storedConfig?.ttsSpeed || envConfig?.ttsSpeed || DEFAULT_TENCENT_TTS_SPEED,
+    ttsSampleRate: Number(input.ttsSampleRate) || storedConfig?.ttsSampleRate || envConfig?.ttsSampleRate || DEFAULT_TENCENT_TTS_SAMPLE_RATE,
   };
 
   if ((input.testMode ?? "asr") === "tts") {

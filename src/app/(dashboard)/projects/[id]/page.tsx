@@ -28,6 +28,7 @@ export default async function ProjectDetailPage({ params }: ProjectDetailPagePro
         introText: project.introText,
         consentText: project.consentText,
         closingText: project.closingText,
+        saveInterviewAudio: project.saveInterviewAudio,
         status: project.status,
         maxFollowUpsPerQuestion: project.maxFollowUpsPerQuestion,
         questions: project.questions.map((question) => ({

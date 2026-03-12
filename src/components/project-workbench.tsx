@@ -403,7 +403,7 @@ export function ProjectWorkbench({
                 </article>
                 <article className="workbench-metric">
                   <span>{text.avgMinutes}</span>
-                  <strong>{metrics.averageMinutes}\u5206\u949f</strong>
+                  <strong>{metrics.averageMinutes}分钟</strong>
                 </article>
                 <article className="workbench-metric">
                   <span>{text.avgTurns}</span>
@@ -537,3 +537,4 @@ export function ProjectWorkbench({
     </div>
   );
 }
+

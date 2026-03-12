@@ -119,6 +119,7 @@ export async function PUT(request: NextRequest, { params }: ProjectRouteProps) {
         introText: payload.introText,
         consentText: payload.consentText,
         closingText: payload.closingText,
+        saveInterviewAudio: payload.saveInterviewAudio,
         status: payload.status,
         maxFollowUpsPerQuestion: payload.maxFollowUpsPerQuestion,
         questions: {

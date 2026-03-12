@@ -69,6 +69,7 @@ model Project {
   introText               String
   consentText             String
   closingText             String
+  saveInterviewAudio      Boolean            @default(false)
   status                  ProjectStatus      @default(DRAFT)
   maxFollowUpsPerQuestion Int                @default(1)
   createdById             String

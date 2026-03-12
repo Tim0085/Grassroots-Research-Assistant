@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -38,6 +38,7 @@ export type ProjectEditorState = {
   introText: string;
   consentText: string;
   closingText: string;
+  saveInterviewAudio: boolean;
   status: "DRAFT" | "PUBLISHED";
   maxFollowUpsPerQuestion: number;
   questions: EditableQuestion[];
@@ -86,6 +87,8 @@ const text = {
   summaryDesc: "\u5148\u5b9a\u4e49\u8fd9\u4e2a\u9879\u76ee\u8981\u95ee\u4ec0\u4e48\uff0c\u518d\u9010\u6b65\u8865\u5145\u8bbf\u8c08\u98ce\u683c\u4e0e\u6d41\u7a0b\u8bbe\u7f6e\u3002",
   projectName: "\u9879\u76ee\u540d\u79f0",
   maxFollowUps: "\u6bcf\u4e2a\u4e3b\u95ee\u9898\u6700\u5927\u8ffd\u95ee\u6b21\u6570",
+  saveAudioLabel: "\u4fdd\u5b58\u53d7\u8bbf\u8005\u5f55\u97f3",
+  saveAudioHelp: "\u5173\u95ed\u540e\uff0c\u8bbf\u8c08\u4e2d\u53ea\u4fdd\u7559\u5b9e\u65f6\u8f6c\u5199\u6587\u5b57\uff0c\u9ed8\u8ba4\u4e0d\u843d\u5e93\u5f55\u97f3\u6587\u4ef6\u3002",
   objective: "\u7814\u7a76\u76ee\u6807",
   background: "\u8bbf\u8c08\u80cc\u666f / \u7cfb\u7edf\u63d0\u793a\u8bcd",
   interviewerPromptLabel: "\u5927\u6a21\u578b\u63d0\u95ee\u63d0\u793a\u8bcd",
@@ -116,6 +119,18 @@ const text = {
   optionsPlaceholder: "\u6bcf\u884c\u4e00\u4e2a\u9009\u9879",
   required: "\u5fc5\u586b",
   remove: "\u5220\u9664",
+  fieldConfirmBadge: "删除确认",
+  fieldConfirmTitle: "确认删除这个字段吗？",
+  fieldConfirmDesc: "删除后，这个受访者前置信息字段会从当前项目中移除，未保存的编辑也会一并丢弃。",
+  fieldConfirmCancel: "先保留",
+  fieldConfirmDelete: "确认删除",
+  fieldFallbackLabel: "未命名字段",
+  questionConfirmBadge: "删除确认",
+  questionConfirmTitle: "确认删除这个主问题吗？",
+  questionConfirmDesc: "删除后，这个主问题及其当前编辑内容会从项目中移除，请确认这不是误操作。",
+  questionConfirmCancel: "先保留",
+  questionConfirmDelete: "确认删除",
+  questionFallbackLabel: "未命名问题",
   questionsBadge: "\u95ee\u9898\u5217\u8868",
   questionsTitle: "\u4e3b\u95ee\u9898\u5217\u8868",
   questionsDesc: "\u6309\u7814\u7a76\u987a\u5e8f\u914d\u7f6e\u4e3b\u95ee\u9898\uff1b\u5f00\u653e\u9898\u652f\u6301 AI \u8ffd\u95ee\uff0c\u9009\u9879\u9898\u9ed8\u8ba4\u76f4\u63a5\u8fdb\u5165\u4e0b\u4e00\u9898\u3002",
@@ -170,6 +185,7 @@ const defaultState: ProjectEditorState = {
   introText: text.intro,
   consentText: text.consent,
   closingText: text.closing,
+  saveInterviewAudio: false,
   status: "DRAFT",
   maxFollowUpsPerQuestion: 1,
   questions: [
@@ -232,10 +248,14 @@ export function ProjectForm({ initialValue, mode = "create", embedded = false }:
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [questionModal, setQuestionModal] = useState<QuestionModalState | null>(null);
+  const [fieldPendingDeleteIndex, setFieldPendingDeleteIndex] = useState<number | null>(null);
+  const [questionPendingDeleteIndex, setQuestionPendingDeleteIndex] = useState<number | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showRespondentFields, setShowRespondentFields] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const fieldPendingDelete = fieldPendingDeleteIndex == null ? null : form.respondentFields[fieldPendingDeleteIndex] ?? null;
+  const questionPendingDelete = questionPendingDeleteIndex == null ? null : form.questions[questionPendingDeleteIndex] ?? null;
 
   function updateField(index: number, patch: Partial<EditableField>) {
     setForm((current) => ({
@@ -253,6 +273,15 @@ export function ProjectForm({ initialValue, mode = "create", embedded = false }:
     }));
   }
 
+  function confirmRemoveField() {
+    if (fieldPendingDeleteIndex == null) {
+      return;
+    }
+
+    removeField(fieldPendingDeleteIndex);
+    setFieldPendingDeleteIndex(null);
+  }
+
   function openNewQuestionModal() {
     setQuestionModal(createModalState());
     setError(null);
@@ -268,6 +297,15 @@ export function ProjectForm({ initialValue, mode = "create", embedded = false }:
       ...current,
       questions: current.questions.filter((_, questionIndex) => questionIndex !== index),
     }));
+  }
+
+  function confirmRemoveQuestion() {
+    if (questionPendingDeleteIndex == null) {
+      return;
+    }
+
+    removeQuestion(questionPendingDeleteIndex);
+    setQuestionPendingDeleteIndex(null);
   }
 
   async function uploadQuestionImage(file: File) {
@@ -383,6 +421,7 @@ ${presetPrompt}`,
       introText: form.introText.trim(),
       consentText: form.consentText.trim(),
       closingText: form.closingText.trim(),
+      saveInterviewAudio: form.saveInterviewAudio,
       status,
       maxFollowUpsPerQuestion: form.maxFollowUpsPerQuestion,
       questions: form.questions.map((question) => ({
@@ -518,6 +557,15 @@ ${presetPrompt}`,
                 <p className="helper-text">开放题最多自动追问 {form.maxFollowUpsPerQuestion} 轮，达到上限后自动切换到下一题。</p>
               </div>
 
+              <div className="form-field subtle-field-note">
+                <span className="form-label">{text.saveAudioLabel}</span>
+                <label className="switch-line">
+                  <span>{form.saveInterviewAudio ? "开启" : "关闭"}</span>
+                  <input checked={form.saveInterviewAudio} onChange={(event) => setForm((current) => ({ ...current, saveInterviewAudio: event.target.checked }))} type="checkbox" />
+                </label>
+                <p className="helper-text">{text.saveAudioHelp}</p>
+              </div>
+
               <label className="form-field full-span">
                 <span className="form-label">{text.background}</span>
                 <textarea className="text-area compact" onChange={(event) => setForm((current) => ({ ...current, background: event.target.value }))} value={form.background} />
@@ -617,7 +665,7 @@ ${presetPrompt}`,
                     <span>{text.required}</span>
                     <input checked={field.required} onChange={(event) => updateField(index, { required: event.target.checked })} type="checkbox" />
                   </label>
-                  <button className="ghost-button danger-ghost" onClick={() => removeField(index)} type="button">
+                  <button className="ghost-button danger-ghost" onClick={() => setFieldPendingDeleteIndex(index)} type="button">
                     <Trash2 size={16} />
                     {text.remove}
                   </button>
@@ -652,7 +700,7 @@ ${presetPrompt}`,
                 <div className="inline-actions wrap-row">
                   <span className="tiny-pill">{questionTypeLabel(question.questionType)}</span>
                   <button className="ghost-button quiet-button" onClick={() => openEditQuestionModal(index)} type="button">{text.edit}</button>
-                  <button className="ghost-button danger-ghost" onClick={() => removeQuestion(index)} type="button">{text.remove}</button>
+                  <button className="ghost-button danger-ghost" onClick={() => setQuestionPendingDeleteIndex(index)} type="button">{text.remove}</button>
                 </div>
               </div>
               {question.aiHint ? <p className="helper-text">{`${text.aiHint}${question.aiHint}`}</p> : null}
@@ -694,6 +742,64 @@ ${presetPrompt}`,
           </div>
         </div>
       </div>
+
+      {fieldPendingDelete ? (
+        <div className="modal-backdrop" onClick={() => setFieldPendingDeleteIndex(null)}>
+          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="section-heading compact-heading">
+              <div>
+                <span className="badge-chip">{text.fieldConfirmBadge}</span>
+                <h2>{text.fieldConfirmTitle}</h2>
+                <p>{text.fieldConfirmDesc}</p>
+              </div>
+            </div>
+
+            <section className="mini-card stack-gap">
+              <strong className="wrap-anywhere">{fieldPendingDelete.label.trim() || text.fieldFallbackLabel}</strong>
+              <p className="helper-text wrap-anywhere">{fieldPendingDelete.key.trim() || text.fieldFallbackLabel}</p>
+            </section>
+
+            <div className="editor-footer">
+              <button className="ghost-button" onClick={() => setFieldPendingDeleteIndex(null)} type="button">
+                {text.fieldConfirmCancel}
+              </button>
+              <button className="ghost-button danger-ghost" onClick={confirmRemoveField} type="button">
+                <Trash2 size={16} />
+                {text.fieldConfirmDelete}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {questionPendingDelete ? (
+        <div className="modal-backdrop" onClick={() => setQuestionPendingDeleteIndex(null)}>
+          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="section-heading compact-heading">
+              <div>
+                <span className="badge-chip">{text.questionConfirmBadge}</span>
+                <h2>{text.questionConfirmTitle}</h2>
+                <p>{text.questionConfirmDesc}</p>
+              </div>
+            </div>
+
+            <section className="mini-card stack-gap">
+              <strong className="wrap-anywhere">{questionPendingDelete.text.trim() || text.questionFallbackLabel}</strong>
+              <p className="helper-text wrap-anywhere">{questionTypeLabel(questionPendingDelete.questionType)}</p>
+            </section>
+
+            <div className="editor-footer">
+              <button className="ghost-button" onClick={() => setQuestionPendingDeleteIndex(null)} type="button">
+                {text.questionConfirmCancel}
+              </button>
+              <button className="ghost-button danger-ghost" onClick={confirmRemoveQuestion} type="button">
+                <Trash2 size={16} />
+                {text.questionConfirmDelete}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {questionModal ? (
         <div className="modal-backdrop" onClick={() => setQuestionModal(null)}>

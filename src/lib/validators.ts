@@ -50,6 +50,7 @@ export const projectPayloadSchema = z.object({
   introText: z.string().trim().min(4, "\u8bf7\u586b\u5199\u5f00\u573a\u8bf4\u660e"),
   consentText: z.string().trim().min(4, "\u8bf7\u586b\u5199\u540c\u610f\u63d0\u793a"),
   closingText: z.string().trim().min(2, "\u8bf7\u586b\u5199\u7ed3\u675f\u8bed"),
+  saveInterviewAudio: z.boolean().default(false),
   status: z.enum(["DRAFT", "PUBLISHED"]).default("DRAFT"),
   maxFollowUpsPerQuestion: z.coerce.number().int().min(0).max(2),
   questions: z.array(projectQuestionSchema).min(1, "\u81f3\u5c11\u9700\u8981 1 \u4e2a\u4e3b\u95ee\u9898"),
@@ -73,6 +74,10 @@ export const startSessionSchema = z.object({
   shareCode: z.string().trim().min(1),
   respondentName: z.string().trim().optional().nullable(),
   respondentMeta: z.record(z.string(), z.string()).default({}),
+});
+
+export const endSessionSchema = z.object({
+  sessionToken: z.string().trim().min(1),
 });
 
 export const submitTurnSchema = z

@@ -108,6 +108,13 @@ export async function POST(request: NextRequest) {
       decision,
     });
 
+    await prisma.interviewTurn.update({
+      where: { id: newTurn.id },
+      data: {
+        aiDecisionJson: JSON.stringify(decision),
+      },
+    });
+
     if (nextStep.completed) {
       const allTurns = [...session.turns, newTurn];
       const analysis = await summarizeSession({

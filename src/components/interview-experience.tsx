@@ -1,8 +1,9 @@
 "use client";
 
-import { Keyboard, LoaderCircle, Mic, RotateCcw, Send, Square, Volume2, VolumeX } from "lucide-react";
+import { Keyboard, LoaderCircle, Mic, Power, RotateCcw, Send, Square, Volume2, VolumeX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AdaptivePreviewImage } from "@/components/adaptive-preview-image";
 import { buildSessionStorageKey } from "@/lib/session-cookies";
 
@@ -64,6 +65,7 @@ type InterviewExperienceProps = {
     introText: string;
     consentText: string;
     closingText: string;
+    saveInterviewAudio: boolean;
     respondentFields: RespondentField[];
     questions: ProjectQuestion[];
   };
@@ -332,6 +334,13 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
   const [promptError, setPromptError] = useState<string | null>(null);
   const [promptMotionKey, setPromptMotionKey] = useState(0);
   const [submitElapsedSeconds, setSubmitElapsedSeconds] = useState(0);
+  const [terminatePending, setTerminatePending] = useState(false);
+  const [toolbarMounted, setToolbarMounted] = useState(false);
+
+  const navigateToDone = useCallback((status: SessionState["status"]) => {
+    const nextUrl = status === "ABANDONED" ? `/i/${shareCode}/done?state=abandoned` : `/i/${shareCode}/done`;
+    router.replace(nextUrl);
+  }, [router, shareCode]);
 
   function cleanupRecorder() {
     const refs = recorderRefs.current;
@@ -531,9 +540,9 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
       }
       if (cancelled) return;
 
-      if (data.session.status === "COMPLETED") {
+      if (data.session.status !== "ACTIVE") {
         window.localStorage.removeItem(storageKey);
-        router.replace(`/i/${shareCode}/done`);
+        navigateToDone(data.session.status);
         return;
       }
 
@@ -552,7 +561,7 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
     return () => {
       cancelled = true;
     };
-  }, [router, shareCode, storageKey]);
+  }, [navigateToDone, storageKey]);
 
   useEffect(() => {
     return () => {
@@ -566,6 +575,11 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
     const saved = window.localStorage.getItem(INTERVIEW_TTS_STORAGE_KEY);
     setPromptTtsEnabled(saved !== "0");
     setPromptTtsReady(true);
+  }, []);
+
+  useEffect(() => {
+    setToolbarMounted(true);
+    return () => setToolbarMounted(false);
   }, []);
 
   useEffect(() => {
@@ -1012,6 +1026,13 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
       setDraft(finalTranscript);
     }
 
+    if (!project.saveInterviewAudio) {
+      setAudioAssetId(null);
+      setAudioSaveWarning(null);
+      audioUploadPromiseRef.current = null;
+      return;
+    }
+
     const downsampled = downsampleBuffer(merged, refs.sampleRate || TARGET_SAMPLE_RATE, TARGET_SAMPLE_RATE);
     const wavBuffer = encodeWav(downsampled, TARGET_SAMPLE_RATE);
     const blob = new Blob([wavBuffer], { type: "audio/wav" });
@@ -1094,14 +1115,60 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
       setAudioAssetId(null);
       setAudioSaveWarning(null);
 
-      if (data.session.status === "COMPLETED") {
+      if (data.session.status !== "ACTIVE") {
         window.localStorage.removeItem(storageKey);
-        router.replace(`/i/${shareCode}/done`);
+        navigateToDone(data.session.status);
       }
     } catch {
       setError("\u7f51\u7edc\u5f02\u5e38\uff0c\u6682\u65f6\u65e0\u6cd5\u63d0\u4ea4\u56de\u7b54\u3002");
     } finally {
       setSubmitPending(false);
+    }
+  }
+
+  async function terminateInterview() {
+    if (!session || terminatePending || submitPending || startPending) {
+      return;
+    }
+
+    const confirmed = window.confirm("确认提前终止本次访谈吗？终止后将结束当前会话，并返回结束页。");
+    if (!confirmed) {
+      return;
+    }
+
+    setTerminatePending(true);
+    setError(null);
+    setPromptError(null);
+    stopPromptPlayback(true);
+
+    if (recording) {
+      cleanupRecorder();
+      resetRealtimeAsr(true);
+      setRecording(false);
+      setAsrConnecting(false);
+      setAsrFinalizing(false);
+    }
+
+    try {
+      const response = await fetch("/api/interview/session/end", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionToken: session.publicToken }),
+      });
+
+      const data = (await response.json().catch(() => ({}))) as { error?: string; session?: SessionState };
+      if (!response.ok || !data.session) {
+        setError(data.error ?? "暂时无法终止当前访谈，请稍后重试。");
+        return;
+      }
+
+      window.localStorage.removeItem(storageKey);
+      setSession(data.session);
+      navigateToDone(data.session.status);
+    } catch {
+      setError("网络异常，暂时无法终止当前访谈。");
+    } finally {
+      setTerminatePending(false);
     }
   }
 
@@ -1117,7 +1184,50 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
         ? "正在收敛最后一段识别结果..."
         : audioSaving
           ? "录音正在后台保存，不影响你继续检查并提交文字答案。"
-          : "说话时会边录边出字；停止后只保存录音，不再等待整段转写。";
+          : project.saveInterviewAudio
+            ? "说话时会边录边出字；停止后只保存录音，不再等待整段转写。"
+            : "说话时会边录边出字；停止后默认不保存录音，只保留文字内容。";
+
+  const floatingToolbar = session && toolbarMounted
+    ? createPortal(
+        <div className="interview-floating-toolbar-shell">
+          <section className="minimal-toolbar interview-floating-toolbar">
+            <div className="interview-toolbar-side interview-toolbar-side-left">
+              <button
+                className="ghost-button danger-ghost interview-toolbar-button"
+                disabled={terminatePending || submitPending || startPending}
+                onClick={terminateInterview}
+                type="button"
+              >
+                <Power size={16} />
+                {terminatePending ? "终止中..." : "终止访谈"}
+              </button>
+            </div>
+
+            <div className="interview-toolbar-center">
+              <span className="badge-chip interview-toolbar-badge">{project.name}</span>
+            </div>
+
+            <div className="interview-toolbar-side interview-toolbar-side-right">
+              <button
+                className={`toggle-button interview-toolbar-button ${promptTtsEnabled ? "active" : ""}`}
+                onClick={() => {
+                  if (promptTtsEnabled) {
+                    stopPromptPlayback();
+                  }
+                  setPromptTtsEnabled((current) => !current);
+                }}
+                type="button"
+              >
+                {promptTtsEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                {promptTtsEnabled ? "语音播报开" : "语音播报关"}
+              </button>
+            </div>
+          </section>
+        </div>,
+        document.body,
+      )
+    : null;
 
   if (!available) {
     return (
@@ -1152,7 +1262,9 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
 
   return (
     <div className="interview-page interview-dark">
-      <main className="interview-stage">
+      {floatingToolbar}
+
+      <main className={`interview-stage ${session ? "interview-stage-with-toolbar" : ""}`}>
         {!session ? (
           <>
             <section className="minimal-toolbar">
@@ -1215,26 +1327,6 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
           </>
         ) : (
           <>
-            <section className="minimal-toolbar row-between wrap-row">
-              <span className="badge-chip">{project.name}</span>
-              <div className="stack-gap small-gap" style={{ alignItems: "flex-end" }}>
-                <button
-                  className={`toggle-button ${promptTtsEnabled ? "active" : ""}`}
-                  onClick={() => {
-                    if (promptTtsEnabled) {
-                      stopPromptPlayback();
-                    }
-                    setPromptTtsEnabled((current) => !current);
-                  }}
-                  type="button"
-                >
-                  {promptTtsEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
-                  {promptTtsEnabled ? "语音播报开" : "语音播报关"}
-                </button>
-                <span className="helper-text">{"\u6bcf\u8f6e\u56de\u7b54\u90fd\u4f1a\u81ea\u52a8\u4fdd\u5b58"}</span>
-              </div>
-            </section>
-
             {session.turns.length ? (
               <section className="history-stack history-narrow history-compact">
                 {session.turns.map((turn) => (

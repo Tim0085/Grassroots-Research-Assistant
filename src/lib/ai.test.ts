@@ -1,32 +1,75 @@
-﻿import { describe, expect, it } from "vitest";
-import { parseDoubaoJsonResponse } from "./doubao-json";
+import { describe, expect, it } from "vitest";
+import { stabilizeFollowUpDecision } from "./follow-up-decision";
 
-describe("parseDoubaoJsonResponse", () => {
-  it("parses a plain JSON object", () => {
-    const result = parseDoubaoJsonResponse<{ rewrittenQuestion: string }>(
-      '{"rewrittenQuestion":"请先介绍一下近况"}',
-    );
-
-    expect(result.rewrittenQuestion).toBe("请先介绍一下近况");
-  });
-
-  it("parses fenced JSON content", () => {
-    const result = parseDoubaoJsonResponse<{ shouldFollowUp: boolean }>(
-      '```json\n{"shouldFollowUp":true,"followUpQuestion":"能具体说说吗？"}\n```',
-    );
+describe("stabilizeFollowUpDecision", () => {
+  it("forces a follow-up for evasive short answers", () => {
+    const result = stabilizeFollowUpDecision({
+      question: "Does the village have a basic profile document?",
+      history: [
+        {
+          askedPrompt: "Does the village have a basic profile document?",
+          answerText: "I won't say.",
+        },
+      ],
+      maxFollowUps: 1,
+      decision: {
+        shouldFollowUp: false,
+        followUpQuestion: null,
+        summary: "Short answer.",
+        tags: [],
+        reason: "Model skipped follow-up.",
+      },
+    });
 
     expect(result.shouldFollowUp).toBe(true);
+    expect(result.followUpQuestion).toBeTruthy();
+    expect(result.followUpQuestion).not.toBeNull();
   });
 
-  it("extracts the first JSON object from mixed text", () => {
-    const result = parseDoubaoJsonResponse<{ summary: string }>(
-      '好的，下面是结果：\n{"summary":"这是摘要","tags":["民生"]}\n请查收。',
-    );
+  it("keeps no follow-up for detailed answers", () => {
+    const result = stabilizeFollowUpDecision({
+      question: "Please describe the committee responsibilities.",
+      history: [
+        {
+          askedPrompt: "Please describe the committee responsibilities.",
+          answerText:
+            "There are five members. The secretary leads party building and overall coordination, the director handles daily administration and project delivery, and the others cover civil affairs, public security, and finance.",
+        },
+      ],
+      maxFollowUps: 1,
+      decision: {
+        shouldFollowUp: false,
+        followUpQuestion: null,
+        summary: "Already detailed.",
+        tags: ["committee", "roles"],
+        reason: "Enough detail.",
+      },
+    });
 
-    expect(result.summary).toBe("这是摘要");
+    expect(result.shouldFollowUp).toBe(false);
+    expect(result.followUpQuestion).toBeNull();
   });
 
-  it("throws on invalid non-json content", () => {
-    expect(() => parseDoubaoJsonResponse("not-json-response")).toThrow(/Unable to parse Doubao JSON response/);
+  it("fills missing follow-up text when model says yes", () => {
+    const result = stabilizeFollowUpDecision({
+      question: "What local industries are there?",
+      history: [
+        {
+          askedPrompt: "What local industries are there?",
+          answerText: "Some planting.",
+        },
+      ],
+      maxFollowUps: 1,
+      decision: {
+        shouldFollowUp: true,
+        followUpQuestion: null,
+        summary: "Too brief.",
+        tags: [],
+        reason: "Needs follow-up.",
+      },
+    });
+
+    expect(result.shouldFollowUp).toBe(true);
+    expect(result.followUpQuestion).toBeTruthy();
   });
 });

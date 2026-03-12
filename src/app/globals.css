@@ -136,6 +136,11 @@ html {
   animation-duration: 420ms;
 }
 
+.route-stage-interview {
+  animation-name: route-stage-interview-in;
+  will-change: opacity;
+}
+
 @keyframes route-stage-in {
   from {
     opacity: 0;
@@ -147,6 +152,16 @@ html {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
     filter: saturate(1);
+  }
+}
+
+@keyframes route-stage-interview-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
   }
 }
 
@@ -1574,9 +1589,67 @@ img {
   padding: 14px 18px 232px;
 }
 
+.interview-stage-with-toolbar {
+  padding-top: clamp(92px, 11vw, 126px);
+}
+
 .minimal-toolbar {
   width: min(920px, 100%);
   margin: 0 auto 14px;
+}
+
+.interview-floating-toolbar-shell {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 35;
+  padding: 14px 16px 0;
+  pointer-events: none;
+}
+
+.interview-floating-toolbar {
+  margin-bottom: 0;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(183, 255, 106, 0.12);
+  border-radius: 22px;
+  background:
+    linear-gradient(180deg, rgba(14, 18, 13, 0.94), rgba(9, 13, 9, 0.9)),
+    rgba(9, 13, 9, 0.9);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.24);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+
+.interview-toolbar-side {
+  display: flex;
+  align-items: center;
+}
+
+.interview-toolbar-side-right {
+  justify-content: flex-end;
+}
+
+.interview-toolbar-center {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.interview-toolbar-badge {
+  max-width: min(100%, 24rem);
+  justify-content: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.interview-toolbar-button {
+  min-height: 46px;
 }
 
 .active-question-stage {
@@ -1584,7 +1657,7 @@ img {
   min-height: calc(100vh - 312px);
   margin: 0 auto;
   padding: clamp(24px, 5.5vw, 52px) clamp(12px, 4vw, 40px);
-  scroll-margin-top: 76px;
+  scroll-margin-top: 128px;
   scroll-margin-bottom: 232px;
 }
 
@@ -2115,6 +2188,10 @@ img {
     padding: 14px 16px 220px;
   }
 
+  .interview-stage-with-toolbar {
+    padding-top: 96px;
+  }
+
   .active-question-stage {
     min-height: calc(100vh - 300px);
     padding-inline: 8px;
@@ -2140,8 +2217,41 @@ img {
     padding: 12px 12px 208px;
   }
 
+  .interview-stage-with-toolbar {
+    padding-top: 120px;
+  }
+
   .minimal-toolbar {
     margin-bottom: 10px;
+  }
+
+  .interview-floating-toolbar-shell {
+    padding: 10px 12px 0;
+  }
+
+  .interview-floating-toolbar {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .interview-toolbar-center {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+
+  .interview-toolbar-side,
+  .interview-toolbar-side-right {
+    justify-content: stretch;
+  }
+
+  .interview-toolbar-button {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .interview-toolbar-badge {
+    max-width: 100%;
   }
 
   .active-question-stage {

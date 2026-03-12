@@ -89,6 +89,7 @@ export async function POST(request: NextRequest) {
         introText: payload.introText,
         consentText: payload.consentText,
         closingText: payload.closingText,
+        saveInterviewAudio: payload.saveInterviewAudio,
         status: payload.status,
         maxFollowUpsPerQuestion: payload.maxFollowUpsPerQuestion,
         createdById: user.id,

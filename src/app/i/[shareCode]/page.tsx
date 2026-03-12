@@ -15,6 +15,7 @@ export default async function InterviewPage({ params }: InterviewPageProps) {
     introText: "\u60a8\u597d\uff0c\u6b22\u8fce\u53c2\u4e0e\u672c\u6b21\u8bbf\u8c08\u3002",
     consentText: "\u672c\u6b21\u8bbf\u8c08\u4ec5\u7528\u4e8e\u7814\u7a76\u5206\u6790\uff0c\u786e\u8ba4\u540e\u5373\u53ef\u5f00\u59cb\u3002",
     closingText: "\u611f\u8c22\u60a8\u7684\u53c2\u4e0e\u3002",
+    saveInterviewAudio: false,
     respondentFields: [],
     questions: [],
   };
@@ -40,6 +41,7 @@ export default async function InterviewPage({ params }: InterviewPageProps) {
         introText: shareLink.project.introText,
         consentText: shareLink.project.consentText,
         closingText: shareLink.project.closingText,
+        saveInterviewAudio: shareLink.project.saveInterviewAudio,
         respondentFields: shareLink.project.respondentFields.map((field) => ({
           key: field.key,
           label: field.label,
