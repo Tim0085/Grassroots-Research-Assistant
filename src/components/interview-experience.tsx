@@ -1,6 +1,6 @@
 "use client";
 
-import { Keyboard, LoaderCircle, Mic, Send, Square } from "lucide-react";
+import { Keyboard, LoaderCircle, Mic, RotateCcw, Send, Square, Volume2, VolumeX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdaptivePreviewImage } from "@/components/adaptive-preview-image";
@@ -217,6 +217,71 @@ function splitPromptForDisplay(promptText: string) {
   return displayLines.filter(Boolean);
 }
 
+type TencentRealtimeMessage = {
+  code?: number;
+  message?: string;
+  final?: number;
+  result?: {
+    index?: number | string;
+    slice_type?: number;
+    voice_text_str?: string;
+  };
+};
+
+const INTERVIEW_TTS_STORAGE_KEY = "grassroots-interview-tts-enabled";
+const TARGET_SAMPLE_RATE = 16000;
+
+function encodePcmChunk(samples: Float32Array, inputSampleRate: number, outputSampleRate = TARGET_SAMPLE_RATE) {
+  const downsampled = downsampleBuffer(samples, inputSampleRate, outputSampleRate);
+  const buffer = new ArrayBuffer(downsampled.length * 2);
+  const view = new DataView(buffer);
+
+  for (let index = 0; index < downsampled.length; index += 1) {
+    const value = Math.max(-1, Math.min(1, downsampled[index]));
+    view.setInt16(index * 2, value < 0 ? value * 0x8000 : value * 0x7fff, true);
+  }
+
+  return buffer;
+}
+
+function joinRealtimeSegments(segments: Map<number, string>) {
+  return [...segments.entries()]
+    .sort((left, right) => left[0] - right[0])
+    .map(([, text]) => text.trim())
+    .filter(Boolean)
+    .join("");
+}
+
+function buildRecordedDraft(prefix: string, transcript: string) {
+  const trimmedPrefix = prefix.trim();
+  const trimmedTranscript = transcript.trim();
+
+  if (trimmedPrefix && trimmedTranscript) {
+    return `${trimmedPrefix}\n${trimmedTranscript}`;
+  }
+
+  return trimmedPrefix || trimmedTranscript;
+}
+
+function buildPromptSpeechText(session: SessionState | null, currentQuestion: ProjectQuestion | null) {
+  const baseText = session?.currentPromptText?.trim() || "";
+  if (!baseText) {
+    return "";
+  }
+
+  if (
+    session?.currentPromptType === "MAIN" &&
+    currentQuestion &&
+    currentQuestion.questionType !== "OPEN" &&
+    currentQuestion.options.length
+  ) {
+    const optionsText = currentQuestion.options.map((option, index) => `选项${index + 1}，${option}`).join("。");
+    return optionsText ? `${baseText.replace(/[。！？!?]$/, "")}。${optionsText}。` : baseText;
+  }
+
+  return baseText;
+}
+
 export function InterviewExperience({ shareCode, available, unavailableMessage, project }: InterviewExperienceProps) {
   const router = useRouter();
   const storageKey = buildSessionStorageKey(shareCode);
@@ -225,9 +290,21 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
     source: null,
     processor: null,
     stream: null,
-    sampleRate: 16000,
+    sampleRate: TARGET_SAMPLE_RATE,
   });
   const audioChunksRef = useRef<Float32Array[]>([]);
+  const asrSocketRef = useRef<WebSocket | null>(null);
+  const asrPendingChunksRef = useRef<ArrayBuffer[]>([]);
+  const asrSegmentsRef = useRef<Map<number, string>>(new Map());
+  const asrFinalizePromiseRef = useRef<Promise<void> | null>(null);
+  const asrFinalizeResolveRef = useRef<(() => void) | null>(null);
+  const asrStreamingEnabledRef = useRef(false);
+  const recordingDraftPrefixRef = useRef("");
+  const liveTranscriptRef = useRef("");
+  const audioUploadPromiseRef = useRef<Promise<string | null> | null>(null);
+  const promptAudioRef = useRef<HTMLAudioElement | null>(null);
+  const promptAudioUrlRef = useRef<string | null>(null);
+  const promptFetchAbortRef = useRef<AbortController | null>(null);
   const currentQuestionRef = useRef<HTMLElement | null>(null);
   const composerRef = useRef<HTMLElement | null>(null);
   const previousPromptSignatureRef = useRef("");
@@ -241,10 +318,18 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
   const [consented, setConsented] = useState(false);
   const [startPending, setStartPending] = useState(false);
   const [submitPending, setSubmitPending] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [audioAssetId, setAudioAssetId] = useState<string | null>(null);
+  const [asrConnecting, setAsrConnecting] = useState(false);
+  const [asrFinalizing, setAsrFinalizing] = useState(false);
+  const [audioSaving, setAudioSaving] = useState(false);
+  const [audioSaveWarning, setAudioSaveWarning] = useState<string | null>(null);
+  const [promptTtsEnabled, setPromptTtsEnabled] = useState(true);
+  const [promptTtsReady, setPromptTtsReady] = useState(false);
+  const [promptLoading, setPromptLoading] = useState(false);
+  const [promptPlaying, setPromptPlaying] = useState(false);
+  const [promptError, setPromptError] = useState<string | null>(null);
   const [promptMotionKey, setPromptMotionKey] = useState(0);
   const [submitElapsedSeconds, setSubmitElapsedSeconds] = useState(0);
 
@@ -259,8 +344,159 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
       source: null,
       processor: null,
       stream: null,
-      sampleRate: 16000,
+      sampleRate: TARGET_SAMPLE_RATE,
     };
+  }
+
+  const resolveAsrFinalization = useCallback(() => {
+    asrFinalizeResolveRef.current?.();
+    asrFinalizeResolveRef.current = null;
+    asrFinalizePromiseRef.current = null;
+  }, []);
+
+  const resetRealtimeAsr = useCallback((skipStateReset = false) => {
+    asrStreamingEnabledRef.current = false;
+    asrPendingChunksRef.current = [];
+    asrSegmentsRef.current = new Map();
+
+    if (asrSocketRef.current && asrSocketRef.current.readyState < WebSocket.CLOSING) {
+      try {
+        asrSocketRef.current.close();
+      } catch {}
+    }
+
+    asrSocketRef.current = null;
+
+    if (!skipStateReset) {
+      setAsrConnecting(false);
+      setAsrFinalizing(false);
+    }
+
+    resolveAsrFinalization();
+  }, [resolveAsrFinalization]);
+
+  const releasePromptAudioUrl = useCallback(() => {
+    if (promptAudioUrlRef.current) {
+      URL.revokeObjectURL(promptAudioUrlRef.current);
+      promptAudioUrlRef.current = null;
+    }
+  }, []);
+
+  const stopPromptPlayback = useCallback((clearPromptError = false, skipStateReset = false) => {
+    promptFetchAbortRef.current?.abort();
+    promptFetchAbortRef.current = null;
+
+    if (promptAudioRef.current) {
+      promptAudioRef.current.pause();
+      promptAudioRef.current.src = "";
+      promptAudioRef.current = null;
+    }
+
+    releasePromptAudioUrl();
+
+    if (!skipStateReset) {
+      setPromptLoading(false);
+      setPromptPlaying(false);
+    }
+
+    if (clearPromptError && !skipStateReset) {
+      setPromptError(null);
+    }
+  }, [releasePromptAudioUrl]);
+
+  function applyRealtimeTranscript(transcript: string) {
+    liveTranscriptRef.current = transcript;
+    setDraft(buildRecordedDraft(recordingDraftPrefixRef.current, transcript));
+  }
+
+  function flushPendingAsrAudio() {
+    const socket = asrSocketRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+
+    while (asrPendingChunksRef.current.length) {
+      const chunk = asrPendingChunksRef.current.shift();
+      if (!chunk) {
+        continue;
+      }
+
+      socket.send(chunk);
+    }
+  }
+
+  async function finalizeRealtimeSocket() {
+    const socket = asrSocketRef.current;
+    const finalizePromise = asrFinalizePromiseRef.current;
+
+    if (!socket) {
+      resolveAsrFinalization();
+      return;
+    }
+
+    let timeoutId = 0;
+
+    try {
+      const timeoutPromise = new Promise<void>((resolve) => {
+        timeoutId = window.setTimeout(() => {
+          try {
+            socket.close();
+          } catch {}
+          resolve();
+        }, 1200);
+      });
+
+      if (socket.readyState === WebSocket.OPEN) {
+        flushPendingAsrAudio();
+        try {
+          socket.send(JSON.stringify({ type: "end" }));
+        } catch {
+          try {
+            socket.close();
+          } catch {}
+        }
+      } else if (socket.readyState === WebSocket.CONNECTING) {
+        try {
+          socket.close();
+        } catch {}
+      }
+
+      await Promise.race([finalizePromise ?? Promise.resolve(), timeoutPromise]);
+    } finally {
+      window.clearTimeout(timeoutId);
+      asrSocketRef.current = null;
+      asrPendingChunksRef.current = [];
+      asrStreamingEnabledRef.current = false;
+      resolveAsrFinalization();
+    }
+  }
+
+  async function uploadRecordedAudio(file: File, transcriptText: string, sessionToken: string) {
+    const formData = new FormData();
+    formData.append("audio", file);
+    formData.append("sessionToken", sessionToken);
+    formData.append("provider", "tencent-realtime-asr");
+
+    if (transcriptText.trim()) {
+      formData.append("transcript", transcriptText.trim());
+    }
+
+    const response = await fetch("/api/interview/transcribe", {
+      method: "POST",
+      body: formData,
+    });
+
+    const data = (await response.json().catch(() => ({}))) as {
+      error?: string;
+      audioAssetId?: string;
+      transcript?: string;
+    };
+
+    if (!response.ok || !data.audioAssetId) {
+      throw new Error(data.error ?? "无法保存当前录音。");
+    }
+
+    return data.audioAssetId;
   }
 
   useEffect(() => {
@@ -321,8 +557,24 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
   useEffect(() => {
     return () => {
       cleanupRecorder();
+      resetRealtimeAsr(true);
+      stopPromptPlayback(false, true);
     };
+  }, [resetRealtimeAsr, stopPromptPlayback]);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem(INTERVIEW_TTS_STORAGE_KEY);
+    setPromptTtsEnabled(saved !== "0");
+    setPromptTtsReady(true);
   }, []);
+
+  useEffect(() => {
+    if (!promptTtsReady) {
+      return;
+    }
+
+    window.localStorage.setItem(INTERVIEW_TTS_STORAGE_KEY, promptTtsEnabled ? "1" : "0");
+  }, [promptTtsEnabled, promptTtsReady]);
 
   const currentQuestion = useMemo(() => {
     const questions = session?.project.questions ?? project.questions;
@@ -331,6 +583,79 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
   }, [project.questions, session?.currentQuestionIndex, session?.project.questions]);
 
   const promptLines = useMemo(() => splitPromptForDisplay(session?.currentPromptText ?? ""), [session?.currentPromptText]);
+  const promptSpeechText = useMemo(() => buildPromptSpeechText(session, currentQuestion), [currentQuestion, session]);
+
+  const playPromptAudio = useCallback(async () => {
+    const speechText = buildPromptSpeechText(session, currentQuestion);
+    if (!speechText.trim()) {
+      return;
+    }
+
+    stopPromptPlayback(true);
+
+    const controller = new AbortController();
+    promptFetchAbortRef.current = controller;
+    setPromptLoading(true);
+
+    try {
+      const response = await fetch("/api/interview/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: speechText }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? "当前题目暂时无法语音播报。");
+      }
+
+      const audioBlob = await response.blob();
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      const audioUrl = URL.createObjectURL(audioBlob);
+      const audio = new Audio(audioUrl);
+
+      promptAudioRef.current = audio;
+      promptAudioUrlRef.current = audioUrl;
+
+      audio.addEventListener("ended", () => {
+        setPromptPlaying(false);
+        releasePromptAudioUrl();
+        promptAudioRef.current = null;
+      });
+
+      audio.addEventListener("error", () => {
+        setPromptPlaying(false);
+        setPromptError("题目播报失败，请稍后重试。");
+        releasePromptAudioUrl();
+        promptAudioRef.current = null;
+      });
+
+      await audio.play();
+      setPromptPlaying(true);
+    } catch (error) {
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      if (error instanceof Error && error.name === "NotAllowedError") {
+        setPromptError("浏览器拦截了自动播报，你可以点击“重播题目”。");
+      } else {
+        setPromptError(error instanceof Error ? error.message : "题目播报失败，请稍后重试。");
+      }
+
+      setPromptPlaying(false);
+    } finally {
+      if (promptFetchAbortRef.current === controller) {
+        promptFetchAbortRef.current = null;
+      }
+
+      setPromptLoading(false);
+    }
+  }, [currentQuestion, releasePromptAudioUrl, session, stopPromptPlayback]);
 
   const currentPromptLength = useMemo(() => {
     const promptText = session?.currentPromptText ?? "";
@@ -397,6 +722,27 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
   }, [centerCurrentQuestion, promptSignature, session]);
 
   useEffect(() => {
+    if (!promptTtsReady || !promptSignature) {
+      return;
+    }
+
+    setPromptError(null);
+    stopPromptPlayback(true);
+
+    if (!promptTtsEnabled || !promptSpeechText.trim()) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void playPromptAudio();
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [playPromptAudio, promptSignature, promptSpeechText, promptTtsEnabled, promptTtsReady, stopPromptPlayback]);
+
+  useEffect(() => {
     if (!session) return;
 
     const handleViewportChange = () => {
@@ -420,6 +766,12 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
 
     return () => window.clearTimeout(timer);
   }, [centerCurrentQuestion, isChoiceQuestion, mode, session]);
+
+  useEffect(() => {
+    if (recording || submitPending) {
+      stopPromptPlayback();
+    }
+  }, [recording, stopPromptPlayback, submitPending]);
 
   useEffect(() => {
     if (!submitPending) {
@@ -495,19 +847,108 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
 
   async function startRecording() {
     if (!session) return;
-    if (!("mediaDevices" in navigator) || !("AudioContext" in window)) {
+    const AudioContextConstructor = window.AudioContext ?? (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+
+    if (!("mediaDevices" in navigator) || !AudioContextConstructor) {
       setError("\u5f53\u524d\u6d4f\u89c8\u5668\u4e0d\u652f\u6301\u5f55\u97f3\u529f\u80fd\u3002");
       return;
     }
 
     setError(null);
+    setPromptError(null);
+    setAudioSaveWarning(null);
+    stopPromptPlayback(true);
     audioChunksRef.current = [];
+    asrSegmentsRef.current = new Map();
+    asrPendingChunksRef.current = [];
+    asrStreamingEnabledRef.current = true;
+    liveTranscriptRef.current = "";
+    recordingDraftPrefixRef.current = draft.trim();
+    setAudioAssetId(null);
+
+    let stream: MediaStream | null = null;
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const context = new window.AudioContext();
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const tokenResponse = await fetch(`/api/interview/asr/token?sessionToken=${encodeURIComponent(session.publicToken)}`, {
+        cache: "no-store",
+      });
+      const tokenData = (await tokenResponse.json().catch(() => ({}))) as {
+        error?: string;
+        url?: string;
+        sampleRate?: number;
+      };
+
+      if (!tokenResponse.ok || !tokenData.url) {
+        stream.getTracks().forEach((track) => track.stop());
+        asrStreamingEnabledRef.current = false;
+        setError(tokenData.error ?? "无法连接腾讯云实时识别，请稍后重试或改用文字输入。");
+        return;
+      }
+
+      const context = new AudioContextConstructor();
+      if (context.state === "suspended") {
+        await context.resume();
+      }
       const source = context.createMediaStreamSource(stream);
       const processor = context.createScriptProcessor(4096, 1, 1);
+
+      asrFinalizePromiseRef.current = new Promise<void>((resolve) => {
+        asrFinalizeResolveRef.current = resolve;
+      });
+
+      const socket = new WebSocket(tokenData.url);
+      asrSocketRef.current = socket;
+      setAsrConnecting(true);
+
+      socket.addEventListener("open", () => {
+        setAsrConnecting(false);
+        flushPendingAsrAudio();
+      });
+
+      socket.addEventListener("message", (event) => {
+        try {
+          const payload = JSON.parse(String(event.data)) as TencentRealtimeMessage;
+
+          if (payload.code && payload.code !== 0) {
+            asrStreamingEnabledRef.current = false;
+            asrSocketRef.current = null;
+            asrPendingChunksRef.current = [];
+            setAsrConnecting(false);
+            setError(payload.message || "实时识别连接中断，本次录音停止后会尝试整段转写。");
+            resolveAsrFinalization();
+            return;
+          }
+
+          const rawIndex = payload.result?.index;
+          const segmentIndex = typeof rawIndex === "string" ? Number(rawIndex) : rawIndex;
+          const segmentText = payload.result?.voice_text_str?.trim() || "";
+
+          if (typeof segmentIndex === "number" && Number.isFinite(segmentIndex)) {
+            asrSegmentsRef.current.set(segmentIndex, segmentText);
+            applyRealtimeTranscript(joinRealtimeSegments(asrSegmentsRef.current));
+          }
+
+          if (payload.final === 1) {
+            resolveAsrFinalization();
+          }
+        } catch {}
+      });
+
+      socket.addEventListener("error", () => {
+        asrStreamingEnabledRef.current = false;
+        asrSocketRef.current = null;
+        asrPendingChunksRef.current = [];
+        setAsrConnecting(false);
+        setError("实时识别连接中断，本次录音停止后会尝试整段转写，也可以切换为文字输入。");
+        resolveAsrFinalization();
+      });
+
+      socket.addEventListener("close", () => {
+        setAsrConnecting(false);
+        resolveAsrFinalization();
+      });
+
       recorderRefs.current = {
         context,
         source,
@@ -519,6 +960,22 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
       processor.onaudioprocess = (event) => {
         const channelData = event.inputBuffer.getChannelData(0);
         audioChunksRef.current.push(new Float32Array(channelData));
+
+        if (!asrStreamingEnabledRef.current) {
+          return;
+        }
+
+        const pcmChunk = encodePcmChunk(channelData, context.sampleRate, tokenData.sampleRate ?? TARGET_SAMPLE_RATE);
+        const activeSocket = asrSocketRef.current;
+
+        if (activeSocket?.readyState === WebSocket.OPEN) {
+          activeSocket.send(pcmChunk);
+          return;
+        }
+
+        if (activeSocket?.readyState === WebSocket.CONNECTING) {
+          asrPendingChunksRef.current.push(pcmChunk);
+        }
       };
 
       source.connect(processor);
@@ -526,6 +983,8 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
       setRecording(true);
     } catch {
       cleanupRecorder();
+      resetRealtimeAsr();
+      stream?.getTracks().forEach((track) => track.stop());
       setError("\u9ea6\u514b\u98ce\u6743\u9650\u88ab\u62d2\u7edd\uff0c\u6216\u5f55\u97f3\u542f\u52a8\u5931\u8d25\u3002");
     }
   }
@@ -535,54 +994,61 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
 
     const refs = recorderRefs.current;
     setRecording(false);
+    setAsrFinalizing(true);
     cleanupRecorder();
 
     const merged = mergeFloat32Arrays(audioChunksRef.current);
     if (!merged.length) {
+      setAsrFinalizing(false);
       setError("\u672a\u5f55\u5230\u6709\u6548\u97f3\u9891\uff0c\u8bf7\u91cd\u8bd5\u3002");
       return;
     }
 
-    const downsampled = downsampleBuffer(merged, refs.sampleRate || 16000, 16000);
-    const wavBuffer = encodeWav(downsampled, 16000);
+    await finalizeRealtimeSocket();
+    setAsrFinalizing(false);
+
+    const finalTranscript = buildRecordedDraft(recordingDraftPrefixRef.current, liveTranscriptRef.current) || draft.trim();
+    if (finalTranscript) {
+      setDraft(finalTranscript);
+    }
+
+    const downsampled = downsampleBuffer(merged, refs.sampleRate || TARGET_SAMPLE_RATE, TARGET_SAMPLE_RATE);
+    const wavBuffer = encodeWav(downsampled, TARGET_SAMPLE_RATE);
     const blob = new Blob([wavBuffer], { type: "audio/wav" });
     const file = new File([blob], `recording-${Date.now()}.wav`, { type: "audio/wav" });
 
-    const formData = new FormData();
-    formData.append("audio", file);
-    formData.append("sessionToken", session.publicToken);
+    setAudioSaving(true);
+    setAudioSaveWarning(null);
 
-    setTranscribing(true);
-    setError(null);
-
-    try {
-      const response = await fetch("/api/interview/transcribe", {
-        method: "POST",
-        body: formData,
+    const uploadPromise = uploadRecordedAudio(file, finalTranscript, session.publicToken)
+      .then((nextAudioAssetId) => {
+        setAudioAssetId(nextAudioAssetId);
+        return nextAudioAssetId;
+      })
+      .catch((uploadError) => {
+        setAudioAssetId(null);
+        setAudioSaveWarning(
+          uploadError instanceof Error
+            ? `${uploadError.message}，但你仍可直接提交文字答案。`
+            : "录音保存失败，但你仍可直接提交文字答案。",
+        );
+        return null;
+      })
+      .finally(() => {
+        audioUploadPromiseRef.current = null;
+        setAudioSaving(false);
       });
 
-      const data = (await response.json().catch(() => ({}))) as {
-        error?: string;
-        audioAssetId?: string;
-        transcript?: string;
-      };
-
-      if (!response.ok || !data.audioAssetId) {
-        setError(data.error ?? "\u65e0\u6cd5\u8f6c\u5199\u8fd9\u6bb5\u5f55\u97f3\uff0c\u8bf7\u91cd\u8bd5\u6216\u6539\u7528\u6587\u5b57\u8f93\u5165\u3002");
-        return;
-      }
-
-      setDraft(data.transcript ?? "");
-      setAudioAssetId(data.audioAssetId);
-    } catch {
-      setError("\u7f51\u7edc\u5f02\u5e38\uff0c\u6682\u65f6\u65e0\u6cd5\u4e0a\u4f20\u5f55\u97f3\u5e76\u8f6c\u5199\u3002");
-    } finally {
-      setTranscribing(false);
-    }
+    audioUploadPromiseRef.current = uploadPromise;
   }
 
   async function submitAnswer() {
     if (!session || !currentQuestion) return;
+
+    if (recording) {
+      setError("请先停止录音，再提交回答。");
+      return;
+    }
 
     const isOpenQuestion = currentQuestion.questionType === "OPEN";
     const hasChoiceAnswer = selectedOptions.length > 0;
@@ -595,8 +1061,16 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
 
     setSubmitPending(true);
     setError(null);
+    setPromptError(null);
+    stopPromptPlayback();
 
     try {
+      let pendingAudioAssetId = audioAssetId;
+
+      if (isOpenQuestion && audioUploadPromiseRef.current) {
+        pendingAudioAssetId = await audioUploadPromiseRef.current;
+      }
+
       const response = await fetch("/api/interview/session/submit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -604,7 +1078,7 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
           sessionToken: session.publicToken,
           answerText: isOpenQuestion ? draft.trim() : null,
           selectedOptions,
-          audioAssetId: isOpenQuestion ? audioAssetId : null,
+          audioAssetId: isOpenQuestion ? pendingAudioAssetId : null,
         }),
       });
 
@@ -618,6 +1092,7 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
       setDraft("");
       setSelectedOptions([]);
       setAudioAssetId(null);
+      setAudioSaveWarning(null);
 
       if (data.session.status === "COMPLETED") {
         window.localStorage.removeItem(storageKey);
@@ -634,6 +1109,15 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
   const thinkingHint = submitElapsedSeconds > 0
     ? `\u6b63\u5728\u601d\u8003\u5e76\u751f\u6210\u4e0b\u4e00\u9898 \u00b7 \u5df2\u7b49\u5f85 ${submitElapsedSeconds} \u79d2`
     : "\u6b63\u5728\u601d\u8003\u5e76\u751f\u6210\u4e0b\u4e00\u9898";
+  const voicePanelHint = recording
+    ? "正在实时转写，说完后点击“停止录音”。"
+    : asrConnecting
+      ? "正在连接腾讯云实时识别..."
+      : asrFinalizing
+        ? "正在收敛最后一段识别结果..."
+        : audioSaving
+          ? "录音正在后台保存，不影响你继续检查并提交文字答案。"
+          : "说话时会边录边出字；停止后只保存录音，不再等待整段转写。";
 
   if (!available) {
     return (
@@ -733,7 +1217,22 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
           <>
             <section className="minimal-toolbar row-between wrap-row">
               <span className="badge-chip">{project.name}</span>
-              <span className="helper-text">{"\u6bcf\u8f6e\u56de\u7b54\u90fd\u4f1a\u81ea\u52a8\u4fdd\u5b58"}</span>
+              <div className="stack-gap small-gap" style={{ alignItems: "flex-end" }}>
+                <button
+                  className={`toggle-button ${promptTtsEnabled ? "active" : ""}`}
+                  onClick={() => {
+                    if (promptTtsEnabled) {
+                      stopPromptPlayback();
+                    }
+                    setPromptTtsEnabled((current) => !current);
+                  }}
+                  type="button"
+                >
+                  {promptTtsEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                  {promptTtsEnabled ? "语音播报开" : "语音播报关"}
+                </button>
+                <span className="helper-text">{"\u6bcf\u8f6e\u56de\u7b54\u90fd\u4f1a\u81ea\u52a8\u4fdd\u5b58"}</span>
+              </div>
             </section>
 
             {session.turns.length ? (
@@ -766,6 +1265,20 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
                       </span>
                     ))}
                   </h2>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "center" }}>
+                    <button className="ghost-button" disabled={promptLoading || submitPending} onClick={() => void playPromptAudio()} type="button">
+                      {promptLoading ? <LoaderCircle className="spin" size={16} /> : <RotateCcw size={16} />}
+                      {promptLoading ? "生成播报中..." : "重播题目"}
+                    </button>
+                    <span className="helper-text">
+                      {promptTtsEnabled
+                        ? promptPlaying
+                          ? "题目播报中"
+                          : "已开启自动播报"
+                        : "自动播报已关闭"}
+                    </span>
+                  </div>
+                  {promptError ? <p className="helper-text danger-text wrap-anywhere" role="status">{promptError}</p> : null}
                   {submitPending ? (
                     <div aria-live="polite" className="thinking-panel" role="status">
                       <div className="thinking-panel__row">
@@ -830,11 +1343,11 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
             ) : (
               <>
                 <div className="composer-tabs">
-                  <button className={`toggle-button ${mode === "voice" ? "active" : ""}`} onClick={() => setMode("voice")} type="button">
+                  <button className={`toggle-button ${mode === "voice" ? "active" : ""}`} disabled={recording || asrFinalizing} onClick={() => setMode("voice")} type="button">
                     <Mic size={16} />
                     {"\u8bed\u97f3\u8f93\u5165"}
                   </button>
-                  <button className={`toggle-button ${mode === "text" ? "active" : ""}`} onClick={() => setMode("text")} type="button">
+                  <button className={`toggle-button ${mode === "text" ? "active" : ""}`} disabled={recording || asrFinalizing} onClick={() => setMode("text")} type="button">
                     <Keyboard size={16} />
                     {"\u6587\u5b57\u8f93\u5165"}
                   </button>
@@ -846,28 +1359,30 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
                       <textarea
                         className="text-area"
                         onChange={(event) => setDraft(event.target.value)}
-                        placeholder={transcribing ? "\u6b63\u5728\u8f6c\u5199\u8bed\u97f3..." : "\u5f55\u97f3\u7ed3\u675f\u540e\uff0c\u8f6c\u5199\u5185\u5bb9\u4f1a\u51fa\u73b0\u5728\u8fd9\u91cc\uff0c\u4f60\u53ef\u4ee5\u68c0\u67e5\u5e76\u4fee\u6539\u3002"}
+                        placeholder={recording || asrConnecting ? "\u6b63\u5728\u5b9e\u65f6\u8f6c\u5199\uff0c\u4f60\u8bf4\u7684\u5185\u5bb9\u4f1a\u51fa\u73b0\u5728\u8fd9\u91cc..." : "\u8bf4\u8bdd\u5185\u5bb9\u4f1a\u5b9e\u65f6\u663e\u793a\u5728\u8fd9\u91cc\uff0c\u505c\u6b62\u540e\u4f60\u53ef\u4ee5\u7ee7\u7eed\u4fee\u6539\u3002"}
+                        readOnly={recording || asrFinalizing}
                         value={draft}
                       />
                       <div className="stack-gap small-gap button-column">
                         {!recording ? (
-                          <button className="secondary-button" disabled={transcribing || submitPending} onClick={startRecording} type="button">
+                          <button className="secondary-button" disabled={asrConnecting || asrFinalizing || audioSaving || submitPending} onClick={startRecording} type="button">
                             <Mic size={16} />
                             {"\u5f00\u59cb\u5f55\u97f3"}
                           </button>
                         ) : (
-                          <button className="ghost-button danger-ghost" onClick={stopRecording} type="button">
+                          <button className="ghost-button danger-ghost" disabled={asrFinalizing} onClick={stopRecording} type="button">
                             <Square size={16} />
                             {"\u505c\u6b62\u5f55\u97f3"}
                           </button>
                         )}
-                        <button className="primary-button" disabled={submitPending || transcribing || !draft.trim()} onClick={submitAnswer} type="button">
+                        <button className="primary-button" disabled={submitPending || recording || asrConnecting || asrFinalizing || !draft.trim()} onClick={submitAnswer} type="button">
                           <Send size={16} />
                           {submitPending ? "\u601d\u8003\u4e2d..." : "\u63d0\u4ea4\u56de\u7b54"}
                         </button>
                       </div>
                     </div>
-                    <p className="helper-text">{"\u5f55\u97f3\u4f1a\u5148\u4fdd\u5b58\u4e3a\u672c\u5730 WAV\uff0c\u518d\u4e0a\u4f20\u5e76\u901a\u8fc7\u8baf\u98de IAT \u8f6c\u5199\uff1b\u5982\u679c\u5f55\u97f3\u4e0d\u53ef\u7528\uff0c\u53ef\u5207\u6362\u5230\u6587\u5b57\u8f93\u5165\u3002"}</p>
+                    <p className="helper-text">{voicePanelHint}</p>
+                    {audioSaveWarning ? <p className="helper-text danger-text wrap-anywhere" role="status">{audioSaveWarning}</p> : null}
                   </div>
                 ) : (
                   <div className="composer-row">

@@ -2,10 +2,22 @@ import { IntegrationProvider } from "@prisma/client";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { prisma } from "@/lib/prisma";
 import { maskSecret } from "@/lib/utils";
-import { testXfyunIatConnection, type XfyunIatConfig } from "@/lib/xfyun-iat";
+import {
+  DEFAULT_TENCENT_ASR_ENGINE_MODEL,
+  DEFAULT_TENCENT_SPEECH_REGION,
+  DEFAULT_TENCENT_TTS_SAMPLE_RATE,
+  DEFAULT_TENCENT_TTS_SPEED,
+  DEFAULT_TENCENT_TTS_TEST_TEXT,
+  DEFAULT_TENCENT_TTS_VOICE_TYPE,
+  parseTencentSpeechExtraConfig,
+  parseTencentSpeechSecretPayload,
+  stringifyTencentSpeechExtraConfig,
+  synthesizeTencentSpeech,
+  testTencentRealtimeAsrHandshake,
+  type TencentSpeechRuntimeConfig,
+} from "@/lib/tencent-speech";
 
 const DEFAULT_DOUBAO_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
-const DEFAULT_XFYUN_WS_URL = "wss://iat-api.xfyun.cn/v2/iat";
 
 type ConfigSource = "database" | "env" | "none";
 
@@ -20,19 +32,23 @@ type DoubaoView = {
   maskedApiKey: string;
 };
 
-type XfyunView = {
-  provider: "XFYUN_ASR";
+type TencentSpeechView = {
+  provider: "TENCENT_SPEECH";
   isEnabled: boolean;
   source: ConfigSource;
   updatedAt: string | null;
   updatedByName: string | null;
-  wsUrl: string | null;
   appId: string | null;
-  maskedApiKey: string;
-  maskedApiSecret: string;
+  region: string;
+  asrEngineModel: string;
+  ttsVoiceType: number;
+  ttsSpeed: number;
+  ttsSampleRate: number;
+  maskedSecretId: string;
+  maskedSecretKey: string;
 };
 
-export type IntegrationSettingsView = DoubaoView | XfyunView;
+export type IntegrationSettingsView = DoubaoView | TencentSpeechView;
 
 export type DoubaoRuntimeConfig = {
   provider: "DOUBAO";
@@ -43,17 +59,7 @@ export type DoubaoRuntimeConfig = {
   apiKey: string | null;
 };
 
-export type XfyunRuntimeConfig = {
-  provider: "XFYUN_ASR";
-  source: ConfigSource;
-  isEnabled: boolean;
-  wsUrl: string | null;
-  appId: string | null;
-  apiKey: string | null;
-  apiSecret: string | null;
-};
-
-export type RuntimeIntegrationConfig = DoubaoRuntimeConfig | XfyunRuntimeConfig;
+export type RuntimeIntegrationConfig = DoubaoRuntimeConfig | TencentSpeechRuntimeConfig;
 
 type SaveIntegrationInput =
   | {
@@ -65,12 +71,16 @@ type SaveIntegrationInput =
       updatedById: string;
     }
   | {
-      provider: "XFYUN_ASR";
+      provider: "TENCENT_SPEECH";
       isEnabled: boolean;
-      wsUrl?: string | null;
       appId?: string | null;
-      apiKey?: string | null;
-      apiSecret?: string | null;
+      secretId?: string | null;
+      secretKey?: string | null;
+      region?: string | null;
+      asrEngineModel?: string | null;
+      ttsVoiceType?: number | null;
+      ttsSpeed?: number | null;
+      ttsSampleRate?: number | null;
       updatedById: string;
     };
 
@@ -83,46 +93,30 @@ type TestIntegrationInput =
       prompt?: string | null;
     }
   | {
-      provider: "XFYUN_ASR";
-      wsUrl?: string | null;
+      provider: "TENCENT_SPEECH";
       appId?: string | null;
-      apiKey?: string | null;
-      apiSecret?: string | null;
+      secretId?: string | null;
+      secretKey?: string | null;
+      region?: string | null;
+      asrEngineModel?: string | null;
+      ttsVoiceType?: number | null;
+      ttsSpeed?: number | null;
+      ttsSampleRate?: number | null;
+      testMode?: "asr" | "tts" | null;
+      text?: string | null;
     };
 
 const text = {
   envSource: "（来自 .env）",
   notSet: "未设置",
-  doubaoMissing: "请先填写豆包的 Base URL、模型/Endpoint 和 API Key。",
-  doubaoHttpPrefix: "豆包连接失败，HTTP ",
-  doubaoOk: "豆包最小 chat/completions 健康检查成功。",
-  xfyunMissing: "请先填写讯飞 IAT 的 WebSocket URL、APPID、APIKey 和 APISecret。",
-};
-
-Object.assign(text, {
-  envSource: "（来自 .env）",
-  notSet: "未设置",
   doubaoMissing: "请先填写豆包的 Base URL、模型 / Endpoint 和 API Key。",
   doubaoHttpPrefix: "豆包连接失败，HTTP ",
-  doubaoOk: "豆包对话测试成功。",
   doubaoTimeout: "豆包测试超时，请稍后重试。",
   doubaoReplyPrefix: "测试成功，模型回复：",
   doubaoEmptyReply: "测试成功，但模型没有返回可读内容。",
-  xfyunMissing: "请先填写讯飞 IAT 的 WebSocket URL、APPID、API Key 和 API Secret。",
-});
-
-function parseXfyunSecretPayload(value: string | null | undefined) {
-  if (!value) {
-    return { apiKey: null, apiSecret: null };
-  }
-
-  try {
-    const parsed = JSON.parse(value) as { apiKey?: string | null; apiSecret?: string | null };
-    return { apiKey: parsed.apiKey ?? null, apiSecret: parsed.apiSecret ?? null };
-  } catch {
-    return { apiKey: value, apiSecret: null };
-  }
-}
+  tencentAsrMissing: "请先填写腾讯云实时识别所需的 APPID、SecretId 和 SecretKey。",
+  tencentTtsMissing: "请先填写腾讯云语音播报所需的 SecretId 和 SecretKey。",
+};
 
 function getDoubaoEnvConfig(): DoubaoRuntimeConfig {
   const baseUrl = process.env.DOUBAO_BASE_URL ?? DEFAULT_DOUBAO_BASE_URL;
@@ -139,20 +133,28 @@ function getDoubaoEnvConfig(): DoubaoRuntimeConfig {
   };
 }
 
-function getXfyunEnvConfig(): XfyunRuntimeConfig {
-  const wsUrl = process.env.XFYUN_IAT_WS_URL ?? process.env.XFYUN_ASR_API_URL ?? DEFAULT_XFYUN_WS_URL;
-  const appId = process.env.XFYUN_IAT_APP_ID ?? process.env.XFYUN_APPID ?? null;
-  const apiKey = process.env.XFYUN_IAT_API_KEY ?? process.env.XFYUN_ASR_API_KEY ?? null;
-  const apiSecret = process.env.XFYUN_IAT_API_SECRET ?? process.env.XFYUN_API_SECRET ?? null;
+function getTencentSpeechEnvConfig(): TencentSpeechRuntimeConfig {
+  const appId = process.env.TENCENT_SPEECH_APP_ID?.trim() || null;
+  const secretId = process.env.TENCENT_SPEECH_SECRET_ID?.trim() || null;
+  const secretKey = process.env.TENCENT_SPEECH_SECRET_KEY?.trim() || null;
+  const region = process.env.TENCENT_SPEECH_REGION?.trim() || DEFAULT_TENCENT_SPEECH_REGION;
+  const asrEngineModel = process.env.TENCENT_SPEECH_ASR_ENGINE_MODEL?.trim() || DEFAULT_TENCENT_ASR_ENGINE_MODEL;
+  const ttsVoiceType = Number(process.env.TENCENT_SPEECH_TTS_VOICE_TYPE) || DEFAULT_TENCENT_TTS_VOICE_TYPE;
+  const ttsSpeed = Number(process.env.TENCENT_SPEECH_TTS_SPEED) || DEFAULT_TENCENT_TTS_SPEED;
+  const ttsSampleRate = Number(process.env.TENCENT_SPEECH_TTS_SAMPLE_RATE) || DEFAULT_TENCENT_TTS_SAMPLE_RATE;
 
   return {
-    provider: "XFYUN_ASR",
-    source: apiKey || apiSecret || appId ? "env" : "none",
-    isEnabled: Boolean(wsUrl && appId && apiKey && apiSecret),
-    wsUrl,
+    provider: "TENCENT_SPEECH",
+    source: appId || secretId || secretKey ? "env" : "none",
+    isEnabled: Boolean(appId && secretId && secretKey),
     appId,
-    apiKey,
-    apiSecret,
+    secretId,
+    secretKey,
+    region,
+    asrEngineModel,
+    ttsVoiceType,
+    ttsSpeed,
+    ttsSampleRate,
   };
 }
 
@@ -178,22 +180,27 @@ export async function getRuntimeIntegrationConfig(provider: IntegrationProvider)
   }
 
   if (dbConfig?.isEnabled) {
-    const decrypted = decryptSecret(dbConfig.encryptedSecret);
-    const payload = parseXfyunSecretPayload(decrypted);
-    if (payload.apiKey && payload.apiSecret && dbConfig.modelOrEndpoint) {
+    const secrets = parseTencentSpeechSecretPayload(decryptSecret(dbConfig.encryptedSecret));
+    const extra = parseTencentSpeechExtraConfig(dbConfig.extraJson);
+
+    if (secrets.secretId && secrets.secretKey && extra.appId) {
       return {
-        provider: "XFYUN_ASR",
+        provider: "TENCENT_SPEECH",
         source: "database",
         isEnabled: true,
-        wsUrl: dbConfig.baseUrl ?? DEFAULT_XFYUN_WS_URL,
-        appId: dbConfig.modelOrEndpoint,
-        apiKey: payload.apiKey,
-        apiSecret: payload.apiSecret,
+        appId: extra.appId,
+        secretId: secrets.secretId,
+        secretKey: secrets.secretKey,
+        region: extra.region,
+        asrEngineModel: extra.asrEngineModel,
+        ttsVoiceType: extra.ttsVoiceType,
+        ttsSpeed: extra.ttsSpeed,
+        ttsSampleRate: extra.ttsSampleRate,
       };
     }
   }
 
-  return getXfyunEnvConfig();
+  return getTencentSpeechEnvConfig();
 }
 
 export async function listIntegrationSettings(): Promise<IntegrationSettingsView[]> {
@@ -204,9 +211,10 @@ export async function listIntegrationSettings(): Promise<IntegrationSettingsView
   const doubaoRuntime = doubaoRow ? null : getDoubaoEnvConfig();
   const doubaoSecret = decryptSecret(doubaoRow?.encryptedSecret);
 
-  const xfyunRow = rowMap.get(IntegrationProvider.XFYUN_ASR);
-  const xfyunRuntime = xfyunRow ? null : getXfyunEnvConfig();
-  const xfyunSecrets = parseXfyunSecretPayload(decryptSecret(xfyunRow?.encryptedSecret));
+  const tencentRow = rowMap.get(IntegrationProvider.TENCENT_SPEECH);
+  const tencentRuntime = tencentRow ? null : getTencentSpeechEnvConfig();
+  const tencentSecrets = parseTencentSpeechSecretPayload(decryptSecret(tencentRow?.encryptedSecret));
+  const tencentExtra = parseTencentSpeechExtraConfig(tencentRow?.extraJson);
 
   return [
     {
@@ -224,22 +232,26 @@ export async function listIntegrationSettings(): Promise<IntegrationSettingsView
           : text.notSet,
     },
     {
-      provider: "XFYUN_ASR",
-      isEnabled: xfyunRow?.isEnabled ?? xfyunRuntime?.isEnabled ?? false,
-      source: xfyunRow ? "database" : xfyunRuntime?.source ?? "none",
-      updatedAt: xfyunRow?.updatedAt.toISOString() ?? null,
-      updatedByName: xfyunRow?.updatedBy?.name ?? null,
-      wsUrl: xfyunRow?.baseUrl ?? xfyunRuntime?.wsUrl ?? DEFAULT_XFYUN_WS_URL,
-      appId: xfyunRow?.modelOrEndpoint ?? xfyunRuntime?.appId ?? null,
-      maskedApiKey: xfyunRow
-        ? maskSecret(xfyunSecrets.apiKey)
-        : xfyunRuntime?.apiKey
-          ? `${maskSecret(xfyunRuntime.apiKey)}${text.envSource}`
+      provider: "TENCENT_SPEECH",
+      isEnabled: tencentRow?.isEnabled ?? tencentRuntime?.isEnabled ?? false,
+      source: tencentRow ? "database" : tencentRuntime?.source ?? "none",
+      updatedAt: tencentRow?.updatedAt.toISOString() ?? null,
+      updatedByName: tencentRow?.updatedBy?.name ?? null,
+      appId: tencentRow ? tencentExtra.appId : tencentRuntime?.appId ?? null,
+      region: tencentRow ? tencentExtra.region : tencentRuntime?.region ?? DEFAULT_TENCENT_SPEECH_REGION,
+      asrEngineModel: tencentRow ? tencentExtra.asrEngineModel : tencentRuntime?.asrEngineModel ?? DEFAULT_TENCENT_ASR_ENGINE_MODEL,
+      ttsVoiceType: tencentRow ? tencentExtra.ttsVoiceType : tencentRuntime?.ttsVoiceType ?? DEFAULT_TENCENT_TTS_VOICE_TYPE,
+      ttsSpeed: tencentRow ? tencentExtra.ttsSpeed : tencentRuntime?.ttsSpeed ?? DEFAULT_TENCENT_TTS_SPEED,
+      ttsSampleRate: tencentRow ? tencentExtra.ttsSampleRate : tencentRuntime?.ttsSampleRate ?? DEFAULT_TENCENT_TTS_SAMPLE_RATE,
+      maskedSecretId: tencentRow
+        ? maskSecret(tencentSecrets.secretId)
+        : tencentRuntime?.secretId
+          ? `${maskSecret(tencentRuntime.secretId)}${text.envSource}`
           : text.notSet,
-      maskedApiSecret: xfyunRow
-        ? maskSecret(xfyunSecrets.apiSecret)
-        : xfyunRuntime?.apiSecret
-          ? `${maskSecret(xfyunRuntime.apiSecret)}${text.envSource}`
+      maskedSecretKey: tencentRow
+        ? maskSecret(tencentSecrets.secretKey)
+        : tencentRuntime?.secretKey
+          ? `${maskSecret(tencentRuntime.secretKey)}${text.envSource}`
           : text.notSet,
     },
   ];
@@ -258,6 +270,7 @@ export async function saveIntegrationConfig(input: SaveIntegrationInput) {
         baseUrl: input.baseUrl?.trim() || DEFAULT_DOUBAO_BASE_URL,
         modelOrEndpoint: input.modelOrEndpoint?.trim() || null,
         encryptedSecret,
+        extraJson: null,
         isEnabled: input.isEnabled,
         updatedById: input.updatedById,
       },
@@ -265,33 +278,48 @@ export async function saveIntegrationConfig(input: SaveIntegrationInput) {
         baseUrl: input.baseUrl?.trim() || DEFAULT_DOUBAO_BASE_URL,
         modelOrEndpoint: input.modelOrEndpoint?.trim() || null,
         encryptedSecret,
+        extraJson: null,
         isEnabled: input.isEnabled,
         updatedById: input.updatedById,
       },
     });
   }
 
-  const currentSecrets = parseXfyunSecretPayload(decryptSecret(existing?.encryptedSecret));
+  const currentSecrets = parseTencentSpeechSecretPayload(decryptSecret(existing?.encryptedSecret));
   const mergedSecrets = {
-    apiKey: input.apiKey?.trim() || currentSecrets.apiKey || null,
-    apiSecret: input.apiSecret?.trim() || currentSecrets.apiSecret || null,
+    secretId: input.secretId?.trim() || currentSecrets.secretId || null,
+    secretKey: input.secretKey?.trim() || currentSecrets.secretKey || null,
   };
-  const encryptedSecret = mergedSecrets.apiKey || mergedSecrets.apiSecret ? encryptSecret(JSON.stringify(mergedSecrets)) : null;
+  const encryptedSecret = mergedSecrets.secretId || mergedSecrets.secretKey
+    ? encryptSecret(JSON.stringify(mergedSecrets))
+    : null;
+
+  const currentExtra = parseTencentSpeechExtraConfig(existing?.extraJson);
+  const extraJson = stringifyTencentSpeechExtraConfig({
+    appId: input.appId?.trim() || currentExtra.appId,
+    region: input.region?.trim() || currentExtra.region,
+    asrEngineModel: input.asrEngineModel?.trim() || currentExtra.asrEngineModel,
+    ttsVoiceType: input.ttsVoiceType ?? currentExtra.ttsVoiceType,
+    ttsSpeed: input.ttsSpeed ?? currentExtra.ttsSpeed,
+    ttsSampleRate: input.ttsSampleRate ?? currentExtra.ttsSampleRate,
+  });
 
   return prisma.integrationConfig.upsert({
-    where: { provider: IntegrationProvider.XFYUN_ASR },
+    where: { provider: IntegrationProvider.TENCENT_SPEECH },
     create: {
-      provider: IntegrationProvider.XFYUN_ASR,
-      baseUrl: input.wsUrl?.trim() || DEFAULT_XFYUN_WS_URL,
-      modelOrEndpoint: input.appId?.trim() || null,
+      provider: IntegrationProvider.TENCENT_SPEECH,
+      baseUrl: null,
+      modelOrEndpoint: null,
       encryptedSecret,
+      extraJson,
       isEnabled: input.isEnabled,
       updatedById: input.updatedById,
     },
     update: {
-      baseUrl: input.wsUrl?.trim() || DEFAULT_XFYUN_WS_URL,
-      modelOrEndpoint: input.appId?.trim() || null,
+      baseUrl: null,
+      modelOrEndpoint: null,
       encryptedSecret,
+      extraJson,
       isEnabled: input.isEnabled,
       updatedById: input.updatedById,
     },
@@ -333,9 +361,7 @@ export async function testIntegrationConnection(input: TestIntegrationInput) {
         try {
           const parsed = JSON.parse(responseText) as { error?: { message?: string } };
           detail = parsed.error?.message?.trim() || detail;
-        } catch {
-          detail = responseText.trim();
-        }
+        } catch {}
 
         return { ok: false, message: `${text.doubaoHttpPrefix}${response.status}${detail ? `：${detail}` : ""}` };
       }
@@ -350,30 +376,64 @@ export async function testIntegrationConnection(input: TestIntegrationInput) {
 
       const reply = data.choices?.[0]?.message?.content?.trim();
       if (!reply) {
-        return { ok: true, message: (text as Record<string, string>).doubaoEmptyReply };
+        return { ok: true, message: text.doubaoEmptyReply };
       }
 
-      return { ok: true, message: `${(text as Record<string, string>).doubaoReplyPrefix}\n${reply.slice(0, 500)}` };
+      return { ok: true, message: `${text.doubaoReplyPrefix}\n${reply.slice(0, 500)}` };
     } catch (error) {
       if (error instanceof Error && error.name === "TimeoutError") {
-        return { ok: false, message: (text as Record<string, string>).doubaoTimeout };
+        return { ok: false, message: text.doubaoTimeout };
       }
 
-      return { ok: false, message: error instanceof Error ? error.message : (text as Record<string, string>).doubaoTimeout };
+      return { ok: false, message: error instanceof Error ? error.message : text.doubaoTimeout };
     }
   }
 
-  const existing = await getRuntimeIntegrationConfig(IntegrationProvider.XFYUN_ASR);
-  const config: XfyunIatConfig = {
-    wsUrl: input.wsUrl?.trim() || (existing.provider === "XFYUN_ASR" ? existing.wsUrl : null) || DEFAULT_XFYUN_WS_URL,
-    appId: input.appId?.trim() || (existing.provider === "XFYUN_ASR" ? existing.appId : null) || "",
-    apiKey: input.apiKey?.trim() || (existing.provider === "XFYUN_ASR" ? existing.apiKey : null) || "",
-    apiSecret: input.apiSecret?.trim() || (existing.provider === "XFYUN_ASR" ? existing.apiSecret : null) || "",
+  const existing = await getRuntimeIntegrationConfig(IntegrationProvider.TENCENT_SPEECH);
+  const config = {
+    provider: "TENCENT_SPEECH" as const,
+    source: existing.provider === "TENCENT_SPEECH" ? existing.source : "none",
+    isEnabled: true,
+    appId: input.appId?.trim() || (existing.provider === "TENCENT_SPEECH" ? existing.appId : null),
+    secretId: input.secretId?.trim() || (existing.provider === "TENCENT_SPEECH" ? existing.secretId : null),
+    secretKey: input.secretKey?.trim() || (existing.provider === "TENCENT_SPEECH" ? existing.secretKey : null),
+    region: input.region?.trim() || (existing.provider === "TENCENT_SPEECH" ? existing.region : DEFAULT_TENCENT_SPEECH_REGION),
+    asrEngineModel: input.asrEngineModel?.trim() || (existing.provider === "TENCENT_SPEECH" ? existing.asrEngineModel : DEFAULT_TENCENT_ASR_ENGINE_MODEL),
+    ttsVoiceType: Number(input.ttsVoiceType) || (existing.provider === "TENCENT_SPEECH" ? existing.ttsVoiceType : DEFAULT_TENCENT_TTS_VOICE_TYPE),
+    ttsSpeed: Number(input.ttsSpeed) || (existing.provider === "TENCENT_SPEECH" ? existing.ttsSpeed : DEFAULT_TENCENT_TTS_SPEED),
+    ttsSampleRate: Number(input.ttsSampleRate) || (existing.provider === "TENCENT_SPEECH" ? existing.ttsSampleRate : DEFAULT_TENCENT_TTS_SAMPLE_RATE),
   };
 
-  if (!config.wsUrl || !config.appId || !config.apiKey || !config.apiSecret) {
-    return { ok: false, message: text.xfyunMissing };
+  if ((input.testMode ?? "asr") === "tts") {
+    if (!config.secretId || !config.secretKey) {
+      return { ok: false, message: text.tencentTtsMissing };
+    }
+
+    const audioBuffer = await synthesizeTencentSpeech({
+      secretId: config.secretId,
+      secretKey: config.secretKey,
+      region: config.region,
+      voiceType: config.ttsVoiceType,
+      speed: config.ttsSpeed,
+      sampleRate: config.ttsSampleRate,
+    }, input.text?.trim() || DEFAULT_TENCENT_TTS_TEST_TEXT);
+
+    return {
+      ok: true,
+      message: "腾讯云语音播报试听成功。",
+      audioBase64: audioBuffer.toString("base64"),
+      mimeType: "audio/wav",
+    };
   }
 
-  return testXfyunIatConnection(config);
+  if (!config.appId || !config.secretId || !config.secretKey) {
+    return { ok: false, message: text.tencentAsrMissing };
+  }
+
+  return testTencentRealtimeAsrHandshake({
+    appId: config.appId,
+    secretId: config.secretId,
+    secretKey: config.secretKey,
+    engineModelType: config.asrEngineModel,
+  });
 }

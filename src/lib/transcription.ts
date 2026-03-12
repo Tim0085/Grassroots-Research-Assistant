@@ -1,57 +1,38 @@
 import { IntegrationProvider } from "@prisma/client";
 import { getRuntimeIntegrationConfig } from "@/lib/integrations";
-import { normalizeAudioToPcm, transcribeWithXfyunIat } from "@/lib/xfyun-iat";
+import { recognizeTencentSentence } from "@/lib/tencent-speech";
 
 type TranscriptionResult = {
   transcript: string;
   provider: string;
 };
 
-function buildMockTranscript(fileName: string) {
-  return `已收到录音文件 ${fileName}，当前未启用讯飞 IAT，因此返回本地演示用占位转写。`;
-}
-
 export async function transcribeAudio(options: {
   buffer: Buffer;
   fileName: string;
   mimeType: string;
 }): Promise<TranscriptionResult> {
-  const config = await getRuntimeIntegrationConfig(IntegrationProvider.XFYUN_ASR);
+  const config = await getRuntimeIntegrationConfig(IntegrationProvider.TENCENT_SPEECH);
 
   if (
-    config.provider !== "XFYUN_ASR" ||
+    config.provider !== "TENCENT_SPEECH" ||
     !config.isEnabled ||
-    !config.wsUrl ||
-    !config.appId ||
-    !config.apiKey ||
-    !config.apiSecret
+    !config.secretId ||
+    !config.secretKey
   ) {
-    return {
-      transcript: buildMockTranscript(options.fileName),
-      provider: "mock-xfyun",
-    };
+    throw new Error("腾讯云语音未配置完成，无法进行音频转写。");
   }
 
-  try {
-    const pcmBuffer = normalizeAudioToPcm(options.buffer, options.mimeType);
-    const transcript = await transcribeWithXfyunIat(
-      {
-        wsUrl: config.wsUrl,
-        appId: config.appId,
-        apiKey: config.apiKey,
-        apiSecret: config.apiSecret,
-      },
-      pcmBuffer,
-    );
+  const result = await recognizeTencentSentence({
+    secretId: config.secretId,
+    secretKey: config.secretKey,
+    region: config.region,
+    audioBase64: options.buffer.toString("base64"),
+    engineModelType: config.asrEngineModel,
+  });
 
-    return {
-      transcript: transcript || "讯飞 IAT 未返回可识别文本。",
-      provider: config.source === "database" ? "xfyun-iat-db" : "xfyun-iat-env",
-    };
-  } catch {
-    return {
-      transcript: buildMockTranscript(options.fileName),
-      provider: "mock-xfyun-fallback",
-    };
-  }
+  return {
+    transcript: result.text || "",
+    provider: config.source === "database" ? "tencent-sentence-db" : "tencent-sentence-env",
+  };
 }

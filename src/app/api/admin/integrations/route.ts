@@ -31,12 +31,16 @@ export async function PUT(request: NextRequest) {
       });
     } else {
       await saveIntegrationConfig({
-        provider: "XFYUN_ASR",
+        provider: "TENCENT_SPEECH",
         isEnabled: parsed.data.isEnabled,
-        wsUrl: parsed.data.wsUrl,
         appId: parsed.data.appId,
-        apiKey: parsed.data.apiKey,
-        apiSecret: parsed.data.apiSecret,
+        secretId: parsed.data.secretId,
+        secretKey: parsed.data.secretKey,
+        region: parsed.data.region,
+        asrEngineModel: parsed.data.asrEngineModel,
+        ttsVoiceType: parsed.data.ttsVoiceType ?? null,
+        ttsSpeed: parsed.data.ttsSpeed ?? null,
+        ttsSampleRate: parsed.data.ttsSampleRate ?? null,
         updatedById: currentUser.id,
       });
     }

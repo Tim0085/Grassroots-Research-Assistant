@@ -20,15 +20,19 @@ type DoubaoDraft = {
   updatedByName: string | null;
 };
 
-type XfyunDraft = {
-  provider: "XFYUN_ASR";
+type TencentDraft = {
+  provider: "TENCENT_SPEECH";
   isEnabled: boolean;
-  wsUrl: string;
   appId: string;
-  apiKey: string;
-  apiSecret: string;
-  maskedApiKey: string;
-  maskedApiSecret: string;
+  secretId: string;
+  secretKey: string;
+  region: string;
+  asrEngineModel: string;
+  ttsVoiceType: string;
+  ttsSpeed: string;
+  ttsSampleRate: string;
+  maskedSecretId: string;
+  maskedSecretKey: string;
   source: "database" | "env" | "none";
   updatedAt: string | null;
   updatedByName: string | null;
@@ -36,41 +40,45 @@ type XfyunDraft = {
 
 type DraftState = {
   DOUBAO: DoubaoDraft;
-  XFYUN_ASR: XfyunDraft;
+  TENCENT_SPEECH: TencentDraft;
 };
 
+type ProviderKey = keyof DraftState;
+
 const text = {
-  dbSource: "\u6570\u636e\u5e93\u914d\u7f6e",
-  envSource: ".env \u56de\u9000",
-  noneSource: "\u672a\u914d\u7f6e",
-  saveFailed: "\u4fdd\u5b58\u5931\u8d25",
-  saveSuccess: "\u4fdd\u5b58\u6210\u529f",
-  testFailed: "\u6d4b\u8bd5\u5931\u8d25",
-  networkFailed: "\u7f51\u7edc\u5f02\u5e38\uff0c\u6682\u65f6\u65e0\u6cd5\u8fde\u63a5\u670d\u52a1\u3002",
-  testing: "\u6d4b\u8bd5\u4e2d...",
-  admin: "\u7ba1\u7406\u540e\u53f0",
-  title: "\u53ef\u89c6\u5316 API \u914d\u7f6e",
-  desc: "\u7ba1\u7406\u5458\u5f55\u5165\u540e\u7684\u5bc6\u94a5\u4f18\u5148\u4fdd\u5b58\u5728\u672c\u673a SQLite \u4e2d\uff0c\u5e76\u4f7f\u7528 `AUTH_SECRET` \u6d3e\u751f\u5bc6\u94a5\u8fdb\u884c\u52a0\u5bc6\uff1b`.env` \u4ec5\u4f5c\u4e3a\u56de\u9000\u3002",
-  doubao: "\u8c46\u5305",
-  doubaoTitle: "\u8c46\u5305 / \u706b\u5c71\u5f15\u64ce",
-  xfyunTitle: "\u8baf\u98de IAT \u8bed\u97f3\u8bc6\u522b",
-  currentSource: "\u5f53\u524d\u6765\u6e90\uff1a",
-  enableProvider: "\u542f\u7528\u8be5\u63d0\u4f9b\u5546",
-  modelEndpoint: "\u6a21\u578b / Endpoint",
-  leaveKey: "\u7559\u7a7a\u8868\u793a\u4e0d\u4fee\u6539\u73b0\u6709\u5bc6\u94a5",
-  leaveApiKey: "\u7559\u7a7a\u8868\u793a\u4e0d\u4fee\u6539\u73b0\u6709 API Key",
-  leaveApiSecret: "\u7559\u7a7a\u8868\u793a\u4e0d\u4fee\u6539\u73b0\u6709 API Secret",
-  masked: "\u5f53\u524d\u63a9\u7801\uff1a",
-  updatedAt: "\u6700\u8fd1\u66f4\u65b0",
-  updatedBy: "\u66f4\u65b0\u4eba",
-  processing: "\u5904\u7406\u4e2d...",
-  test: "\u6d4b\u8bd5\u8fde\u63a5",
-  chatTest: "\u53d1\u9001\u6d4b\u8bd5\u5bf9\u8bdd",
-  testPromptLabel: "\u6d4b\u8bd5\u63d0\u793a\u8bcd",
-  testPromptPlaceholder: "\u4f8b\u5982\uff1a\u4f60\u662f\u8c01\uff1f",
-  testPromptHelp: "\u5728\u8fd9\u91cc\u8f93\u5165\u4e00\u53e5\u7b80\u77ed\u63d0\u793a\u8bcd\uff0c\u70b9\u51fb\u6309\u94ae\u540e\u4f1a\u76f4\u63a5\u8c03\u7528\u8c46\u5305\u5e76\u56de\u663e\u6a21\u578b\u56de\u590d\u3002",
-  saving: "\u4fdd\u5b58\u4e2d...",
-  save: "\u4fdd\u5b58\u914d\u7f6e",
+  admin: "管理后台",
+  title: "可视化 API 配置",
+  desc: "管理员录入后的密钥优先保存到本机 SQLite 中，并使用 `AUTH_SECRET` 派生密钥进行加密；`.env` 仅作为回退。",
+  dbSource: "数据库配置",
+  envSource: ".env 回退",
+  noneSource: "未配置",
+  currentSource: "当前来源：",
+  saveSuccess: "保存成功",
+  saveFailed: "保存失败",
+  testFailed: "测试失败",
+  networkFailed: "网络异常，暂时无法连接服务。",
+  saving: "保存中...",
+  processing: "处理中...",
+  save: "保存配置",
+  enableProvider: "启用该提供商",
+  masked: "当前掩码：",
+  updatedAt: "最近更新",
+  updatedBy: "更新人",
+  doubao: "豆包",
+  doubaoTitle: "豆包 / 火山引擎",
+  doubaoTest: "发送测试对话",
+  doubaoPromptLabel: "测试提示词",
+  doubaoPromptPlaceholder: "例如：你是谁？",
+  doubaoPromptHelp: "输入一条简短提示词，点击按钮后会直接调用豆包并回显模型回复。",
+  tencent: "腾讯云语音",
+  tencentTitle: "腾讯云实时识别 + 语音播报",
+  tencentAsrTest: "测试实时识别",
+  tencentTtsTest: "试听播报",
+  tencentTtsLabel: "试听文本",
+  tencentTtsPlaceholder: "例如：您好，欢迎参加本次访谈。",
+  leaveKey: "留空表示不修改现有密钥",
+  leaveSecretId: "留空表示不修改现有 SecretId",
+  leaveSecretKey: "留空表示不修改现有 SecretKey",
 };
 
 function sourceLabel(source: "database" | "env" | "none") {
@@ -81,7 +89,7 @@ function sourceLabel(source: "database" | "env" | "none") {
 
 function buildInitialState(items: IntegrationSettingsView[]): DraftState {
   const doubao = items.find((item) => item.provider === "DOUBAO");
-  const xfyun = items.find((item) => item.provider === "XFYUN_ASR");
+  const tencent = items.find((item) => item.provider === "TENCENT_SPEECH");
 
   return {
     DOUBAO: {
@@ -95,46 +103,65 @@ function buildInitialState(items: IntegrationSettingsView[]): DraftState {
       updatedAt: doubao?.updatedAt ?? null,
       updatedByName: doubao?.updatedByName ?? null,
     },
-    XFYUN_ASR: {
-      provider: "XFYUN_ASR",
-      isEnabled: xfyun?.isEnabled ?? false,
-      wsUrl: xfyun?.provider === "XFYUN_ASR" ? xfyun.wsUrl ?? "" : "",
-      appId: xfyun?.provider === "XFYUN_ASR" ? xfyun.appId ?? "" : "",
-      apiKey: "",
-      apiSecret: "",
-      maskedApiKey: xfyun?.provider === "XFYUN_ASR" ? xfyun.maskedApiKey : "",
-      maskedApiSecret: xfyun?.provider === "XFYUN_ASR" ? xfyun.maskedApiSecret : "",
-      source: xfyun?.source ?? "none",
-      updatedAt: xfyun?.updatedAt ?? null,
-      updatedByName: xfyun?.updatedByName ?? null,
+    TENCENT_SPEECH: {
+      provider: "TENCENT_SPEECH",
+      isEnabled: tencent?.isEnabled ?? false,
+      appId: tencent?.provider === "TENCENT_SPEECH" ? tencent.appId ?? "" : "",
+      secretId: "",
+      secretKey: "",
+      region: tencent?.provider === "TENCENT_SPEECH" ? tencent.region : "ap-shanghai",
+      asrEngineModel: tencent?.provider === "TENCENT_SPEECH" ? tencent.asrEngineModel : "16k_zh",
+      ttsVoiceType: String(tencent?.provider === "TENCENT_SPEECH" ? tencent.ttsVoiceType : 502001),
+      ttsSpeed: String(tencent?.provider === "TENCENT_SPEECH" ? tencent.ttsSpeed : 1),
+      ttsSampleRate: String(tencent?.provider === "TENCENT_SPEECH" ? tencent.ttsSampleRate : 16000),
+      maskedSecretId: tencent?.provider === "TENCENT_SPEECH" ? tencent.maskedSecretId : "",
+      maskedSecretKey: tencent?.provider === "TENCENT_SPEECH" ? tencent.maskedSecretKey : "",
+      source: tencent?.source ?? "none",
+      updatedAt: tencent?.updatedAt ?? null,
+      updatedByName: tencent?.updatedByName ?? null,
     },
   };
+}
+
+async function playBase64Audio(audioBase64: string, mimeType = "audio/wav") {
+  const binary = window.atob(audioBase64);
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  const audioUrl = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+
+  try {
+    const audio = new Audio(audioUrl);
+    await audio.play();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(audioUrl), 2_000);
+  }
 }
 
 export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSettingsFormProps) {
   const router = useRouter();
   const [drafts, setDrafts] = useState<DraftState>(() => buildInitialState(initialIntegrations));
-  const [pendingProvider, setPendingProvider] = useState<"DOUBAO" | "XFYUN_ASR" | null>(null);
-  const [messages, setMessages] = useState<Record<"DOUBAO" | "XFYUN_ASR", string>>({ DOUBAO: "", XFYUN_ASR: "" });
-  const [doubaoTestPrompt, setDoubaoTestPrompt] = useState("\u4f60\u662f\u8c01\uff1f");
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Record<ProviderKey, string>>({ DOUBAO: "", TENCENT_SPEECH: "" });
+  const [doubaoTestPrompt, setDoubaoTestPrompt] = useState("你是谁？");
+  const [tencentTestText, setTencentTestText] = useState("您好，欢迎参加本次访谈。");
 
-  const providers = useMemo(() => ["DOUBAO", "XFYUN_ASR"] as const, []);
+  const providers = useMemo(() => ["DOUBAO", "TENCENT_SPEECH"] as const, []);
 
   function updateDoubao(patch: Partial<DoubaoDraft>) {
     setDrafts((current) => ({ ...current, DOUBAO: { ...current.DOUBAO, ...patch } }));
   }
 
-  function updateXfyun(patch: Partial<XfyunDraft>) {
-    setDrafts((current) => ({ ...current, XFYUN_ASR: { ...current.XFYUN_ASR, ...patch } }));
+  function updateTencent(patch: Partial<TencentDraft>) {
+    setDrafts((current) => ({ ...current, TENCENT_SPEECH: { ...current.TENCENT_SPEECH, ...patch } }));
   }
 
   function applyServerState(items: IntegrationSettingsView[]) {
     setDrafts(buildInitialState(items));
   }
 
-  async function save(provider: "DOUBAO" | "XFYUN_ASR") {
-    setPendingProvider(provider);
-    setMessages((current) => ({ ...current, [provider]: "" }));
+  async function save(provider: ProviderKey) {
+    const actionKey = `${provider}_SAVE`;
+    setPendingAction(actionKey);
+    setMessages((current) => ({ ...current, [provider]: text.processing }));
 
     const payload = provider === "DOUBAO"
       ? {
@@ -146,11 +173,15 @@ export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSett
         }
       : {
           provider,
-          isEnabled: drafts.XFYUN_ASR.isEnabled,
-          wsUrl: drafts.XFYUN_ASR.wsUrl || null,
-          appId: drafts.XFYUN_ASR.appId || null,
-          apiKey: drafts.XFYUN_ASR.apiKey || null,
-          apiSecret: drafts.XFYUN_ASR.apiSecret || null,
+          isEnabled: drafts.TENCENT_SPEECH.isEnabled,
+          appId: drafts.TENCENT_SPEECH.appId || null,
+          secretId: drafts.TENCENT_SPEECH.secretId || null,
+          secretKey: drafts.TENCENT_SPEECH.secretKey || null,
+          region: drafts.TENCENT_SPEECH.region || null,
+          asrEngineModel: drafts.TENCENT_SPEECH.asrEngineModel || null,
+          ttsVoiceType: Number(drafts.TENCENT_SPEECH.ttsVoiceType) || null,
+          ttsSpeed: Number(drafts.TENCENT_SPEECH.ttsSpeed) || null,
+          ttsSampleRate: Number(drafts.TENCENT_SPEECH.ttsSampleRate) || null,
         };
 
     try {
@@ -172,43 +203,77 @@ export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSett
     } catch {
       setMessages((current) => ({ ...current, [provider]: text.networkFailed }));
     } finally {
-      setPendingProvider(null);
+      setPendingAction(null);
     }
   }
 
-  async function test(provider: "DOUBAO" | "XFYUN_ASR") {
-    setPendingProvider(provider);
-    setMessages((current) => ({ ...current, [provider]: text.testing }));
-
-    const payload = provider === "DOUBAO"
-      ? {
-          provider,
-          baseUrl: drafts.DOUBAO.baseUrl || null,
-          modelOrEndpoint: drafts.DOUBAO.modelOrEndpoint || null,
-          apiKey: drafts.DOUBAO.apiKey || null,
-          prompt: doubaoTestPrompt.trim() || null,
-        }
-      : {
-          provider,
-          wsUrl: drafts.XFYUN_ASR.wsUrl || null,
-          appId: drafts.XFYUN_ASR.appId || null,
-          apiKey: drafts.XFYUN_ASR.apiKey || null,
-          apiSecret: drafts.XFYUN_ASR.apiSecret || null,
-        };
+  async function testDoubao() {
+    const provider: ProviderKey = "DOUBAO";
+    setPendingAction("DOUBAO_TEST");
+    setMessages((current) => ({ ...current, [provider]: text.processing }));
 
     try {
       const response = await fetch("/api/admin/integrations/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          provider,
+          baseUrl: drafts.DOUBAO.baseUrl || null,
+          modelOrEndpoint: drafts.DOUBAO.modelOrEndpoint || null,
+          apiKey: drafts.DOUBAO.apiKey || null,
+          prompt: doubaoTestPrompt.trim() || null,
+        }),
       });
 
-      const data = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string };
+      const data = (await response.json().catch(() => ({}))) as { message?: string; error?: string };
       setMessages((current) => ({ ...current, [provider]: data.message ?? data.error ?? text.testFailed }));
     } catch {
       setMessages((current) => ({ ...current, [provider]: text.networkFailed }));
     } finally {
-      setPendingProvider(null);
+      setPendingAction(null);
+    }
+  }
+
+  async function testTencent(mode: "asr" | "tts") {
+    const provider: ProviderKey = "TENCENT_SPEECH";
+    setPendingAction(`TENCENT_${mode.toUpperCase()}_TEST`);
+    setMessages((current) => ({ ...current, [provider]: text.processing }));
+
+    try {
+      const response = await fetch("/api/admin/integrations/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider,
+          appId: drafts.TENCENT_SPEECH.appId || null,
+          secretId: drafts.TENCENT_SPEECH.secretId || null,
+          secretKey: drafts.TENCENT_SPEECH.secretKey || null,
+          region: drafts.TENCENT_SPEECH.region || null,
+          asrEngineModel: drafts.TENCENT_SPEECH.asrEngineModel || null,
+          ttsVoiceType: Number(drafts.TENCENT_SPEECH.ttsVoiceType) || null,
+          ttsSpeed: Number(drafts.TENCENT_SPEECH.ttsSpeed) || null,
+          ttsSampleRate: Number(drafts.TENCENT_SPEECH.ttsSampleRate) || null,
+          testMode: mode,
+          text: mode === "tts" ? tencentTestText.trim() || null : null,
+        }),
+      });
+
+      const data = (await response.json().catch(() => ({}))) as {
+        message?: string;
+        error?: string;
+        audioBase64?: string;
+        mimeType?: string;
+      };
+
+      if (mode === "tts" && response.ok && data.audioBase64) {
+        await playBase64Audio(data.audioBase64, data.mimeType || "audio/wav");
+      }
+
+      setMessages((current) => ({ ...current, [provider]: data.message ?? data.error ?? text.testFailed }));
+    } catch {
+      setMessages((current) => ({ ...current, [provider]: text.networkFailed }));
+    } finally {
+      setPendingAction(null);
     }
   }
 
@@ -224,7 +289,7 @@ export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSett
 
       <div className="grid-two">
         {providers.map((provider) => {
-          const pending = pendingProvider === provider;
+          const isPending = pendingAction?.startsWith(provider) ?? false;
 
           if (provider === "DOUBAO") {
             const draft = drafts.DOUBAO;
@@ -250,7 +315,7 @@ export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSett
                   </label>
 
                   <label className="form-field">
-                    <span className="form-label">{text.modelEndpoint}</span>
+                    <span className="form-label">模型 / Endpoint</span>
                     <input className="text-input" onChange={(event) => updateDoubao({ modelOrEndpoint: event.target.value })} value={draft.modelOrEndpoint} />
                   </label>
 
@@ -261,15 +326,15 @@ export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSett
                   </label>
 
                   <label className="form-field full-span">
-                    <span className="form-label">{text.testPromptLabel}</span>
+                    <span className="form-label">{text.doubaoPromptLabel}</span>
                     <textarea
                       className="text-area compact"
                       onChange={(event) => setDoubaoTestPrompt(event.target.value)}
-                      placeholder={text.testPromptPlaceholder}
+                      placeholder={text.doubaoPromptPlaceholder}
                       rows={3}
                       value={doubaoTestPrompt}
                     />
-                    <span className="helper-text">{text.testPromptHelp}</span>
+                    <span className="helper-text">{text.doubaoPromptHelp}</span>
                   </label>
                 </div>
 
@@ -281,50 +346,81 @@ export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSett
                 {messages[provider] ? <p className="helper-text wrap-anywhere" style={{ whiteSpace: "pre-wrap" }}>{messages[provider]}</p> : null}
 
                 <div className="action-row wrap-row">
-                  <button className="ghost-button action-ghost-button" disabled={pending} onClick={() => test(provider)} type="button">{pending ? text.processing : text.chatTest}</button>
-                  <button className="primary-button" disabled={pending} onClick={() => save(provider)} type="button">{pending ? text.saving : text.save}</button>
+                  <button className="ghost-button action-ghost-button" disabled={isPending} onClick={testDoubao} type="button">{isPending ? text.processing : text.doubaoTest}</button>
+                  <button className="primary-button" disabled={isPending} onClick={() => save(provider)} type="button">{isPending ? text.saving : text.save}</button>
                 </div>
               </section>
             );
           }
 
-          const draft = drafts.XFYUN_ASR;
+          const draft = drafts.TENCENT_SPEECH;
           return (
             <section className="integration-card" key={provider}>
               <div className="section-heading compact-heading">
                 <div>
-                  <span className="badge-chip">XFYUN IAT</span>
-                  <h2>{text.xfyunTitle}</h2>
+                  <span className="badge-chip">{text.tencent}</span>
+                  <h2>{text.tencentTitle}</h2>
                   <p>{text.currentSource}{sourceLabel(draft.source)}</p>
                 </div>
               </div>
 
               <label className="switch-line">
                 <span>{text.enableProvider}</span>
-                <input checked={draft.isEnabled} onChange={(event) => updateXfyun({ isEnabled: event.target.checked })} type="checkbox" />
+                <input checked={draft.isEnabled} onChange={(event) => updateTencent({ isEnabled: event.target.checked })} type="checkbox" />
               </label>
 
               <div className="form-grid two-columns">
                 <label className="form-field">
-                  <span className="form-label">WebSocket URL</span>
-                  <input className="text-input" onChange={(event) => updateXfyun({ wsUrl: event.target.value })} value={draft.wsUrl} />
-                </label>
-
-                <label className="form-field">
                   <span className="form-label">APPID</span>
-                  <input className="text-input" onChange={(event) => updateXfyun({ appId: event.target.value })} value={draft.appId} />
+                  <input className="text-input" onChange={(event) => updateTencent({ appId: event.target.value })} value={draft.appId} />
                 </label>
 
                 <label className="form-field">
-                  <span className="form-label">API Key</span>
-                  <input className="text-input" onChange={(event) => updateXfyun({ apiKey: event.target.value })} placeholder={text.leaveApiKey} type="password" value={draft.apiKey} />
-                  <span className="helper-text">{text.masked}{draft.maskedApiKey}</span>
+                  <span className="form-label">Region</span>
+                  <input className="text-input" onChange={(event) => updateTencent({ region: event.target.value })} value={draft.region} />
                 </label>
 
                 <label className="form-field">
-                  <span className="form-label">API Secret</span>
-                  <input className="text-input" onChange={(event) => updateXfyun({ apiSecret: event.target.value })} placeholder={text.leaveApiSecret} type="password" value={draft.apiSecret} />
-                  <span className="helper-text">{text.masked}{draft.maskedApiSecret}</span>
+                  <span className="form-label">SecretId</span>
+                  <input className="text-input" onChange={(event) => updateTencent({ secretId: event.target.value })} placeholder={text.leaveSecretId} type="password" value={draft.secretId} />
+                  <span className="helper-text">{text.masked}{draft.maskedSecretId}</span>
+                </label>
+
+                <label className="form-field">
+                  <span className="form-label">SecretKey</span>
+                  <input className="text-input" onChange={(event) => updateTencent({ secretKey: event.target.value })} placeholder={text.leaveSecretKey} type="password" value={draft.secretKey} />
+                  <span className="helper-text">{text.masked}{draft.maskedSecretKey}</span>
+                </label>
+
+                <label className="form-field">
+                  <span className="form-label">ASR 引擎</span>
+                  <input className="text-input" onChange={(event) => updateTencent({ asrEngineModel: event.target.value })} value={draft.asrEngineModel} />
+                </label>
+
+                <label className="form-field">
+                  <span className="form-label">TTS 音色 ID</span>
+                  <input className="text-input" onChange={(event) => updateTencent({ ttsVoiceType: event.target.value })} value={draft.ttsVoiceType} />
+                </label>
+
+                <label className="form-field">
+                  <span className="form-label">TTS 语速</span>
+                  <input className="text-input" onChange={(event) => updateTencent({ ttsSpeed: event.target.value })} value={draft.ttsSpeed} />
+                </label>
+
+                <label className="form-field">
+                  <span className="form-label">TTS 采样率</span>
+                  <input className="text-input" onChange={(event) => updateTencent({ ttsSampleRate: event.target.value })} value={draft.ttsSampleRate} />
+                </label>
+
+                <label className="form-field full-span">
+                  <span className="form-label">{text.tencentTtsLabel}</span>
+                  <textarea
+                    className="text-area compact"
+                    onChange={(event) => setTencentTestText(event.target.value)}
+                    placeholder={text.tencentTtsPlaceholder}
+                    rows={3}
+                    value={tencentTestText}
+                  />
                 </label>
               </div>
 
@@ -336,8 +432,9 @@ export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSett
               {messages[provider] ? <p className="helper-text wrap-anywhere" style={{ whiteSpace: "pre-wrap" }}>{messages[provider]}</p> : null}
 
               <div className="action-row wrap-row">
-                <button className="ghost-button action-ghost-button" disabled={pending} onClick={() => test(provider)} type="button">{pending ? text.processing : text.test}</button>
-                <button className="primary-button" disabled={pending} onClick={() => save(provider)} type="button">{pending ? text.saving : text.save}</button>
+                <button className="ghost-button action-ghost-button" disabled={isPending} onClick={() => testTencent("asr")} type="button">{isPending ? text.processing : text.tencentAsrTest}</button>
+                <button className="ghost-button action-ghost-button" disabled={isPending} onClick={() => testTencent("tts")} type="button">{isPending ? text.processing : text.tencentTtsTest}</button>
+                <button className="primary-button" disabled={isPending} onClick={() => save(provider)} type="button">{isPending ? text.saving : text.save}</button>
               </div>
             </section>
           );

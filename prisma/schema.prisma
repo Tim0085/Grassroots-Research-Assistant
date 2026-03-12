@@ -44,6 +44,7 @@ enum QuestionType {
 enum IntegrationProvider {
   DOUBAO
   XFYUN_ASR
+  TENCENT_SPEECH
 }
 
 model User {
@@ -198,6 +199,7 @@ model IntegrationConfig {
   baseUrl         String?
   modelOrEndpoint String?
   encryptedSecret String?
+  extraJson       String?
   isEnabled       Boolean             @default(false)
   updatedById     String?
   updatedBy       User?               @relation("IntegrationConfigUpdater", fields: [updatedById], references: [id], onDelete: SetNull)

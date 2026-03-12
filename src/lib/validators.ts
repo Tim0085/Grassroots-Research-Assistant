@@ -113,17 +113,23 @@ const doubaoIntegrationTestSchema = doubaoIntegrationSchema.omit({ isEnabled: tr
 });
 
 const xfyunIntegrationSchema = z.object({
-  provider: z.literal("XFYUN_ASR"),
+  provider: z.literal("TENCENT_SPEECH"),
   isEnabled: z.boolean(),
-  wsUrl: nullableString,
   appId: nullableString,
-  apiKey: nullableString,
-  apiSecret: nullableString,
+  secretId: nullableString,
+  secretKey: nullableString,
+  region: nullableString,
+  asrEngineModel: nullableString,
+  ttsVoiceType: z.coerce.number().int().positive().optional().nullable(),
+  ttsSpeed: z.coerce.number().min(0.5).max(2).optional().nullable(),
+  ttsSampleRate: z.coerce.number().int().positive().optional().nullable(),
+  testMode: z.enum(["asr", "tts"]).optional().nullable(),
+  text: nullableString,
 });
 
 export const integrationConfigSchema = z.discriminatedUnion("provider", [
   doubaoIntegrationSchema,
-  xfyunIntegrationSchema,
+  xfyunIntegrationSchema.omit({ testMode: true, text: true }),
 ]);
 
 export const integrationTestSchema = z.discriminatedUnion("provider", [

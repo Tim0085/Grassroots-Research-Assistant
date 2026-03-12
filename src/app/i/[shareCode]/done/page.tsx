@@ -1,4 +1,6 @@
-﻿import Link from "next/link";
+import Link from "next/link";
+import { InterviewClosingSpeech } from "@/components/interview-closing-speech";
+import { getShareLinkByCode } from "@/lib/project-data";
 
 type DonePageProps = {
   params: Promise<{ shareCode: string }>;
@@ -6,6 +8,8 @@ type DonePageProps = {
 
 export default async function InterviewDonePage({ params }: DonePageProps) {
   const { shareCode } = await params;
+  const shareLink = await getShareLinkByCode(shareCode);
+  const closingText = shareLink?.project.closingText?.trim() || "感谢你的参与。";
 
   return (
     <div className="interview-page">
@@ -14,8 +18,9 @@ export default async function InterviewDonePage({ params }: DonePageProps) {
           <div>
             <span className="badge">访谈已完成</span>
             <h1>感谢你的参与</h1>
-            <p>你的回答已经成功保存，调研员可在分析看板中查看结果。</p>
+            <p>{closingText}</p>
             <div className="hero-actions" style={{ justifyContent: "center", marginTop: 18 }}>
+              <InterviewClosingSpeech text={closingText} />
               <Link className="btn" href={`/i/${shareCode}`}>
                 返回访谈首页
               </Link>
