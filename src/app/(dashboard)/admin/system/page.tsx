@@ -36,18 +36,18 @@ export default async function AdminSystemPage() {
   ];
 
   return (
-    <div className="page-section stack-gap">
-      <section className="hero-panel hero-left">
-        <div>
+    <div className="page-section stack-gap apple-page-flow">
+      <section className="hero-panel hero-left apple-page-hero">
+        <div className="apple-page-hero-copy">
           <span className="badge-chip">{text.systemBadge}</span>
           <h1>{text.systemTitle}</h1>
           <p>{text.systemDesc}</p>
         </div>
       </section>
 
-      <section className="section-card stack-gap">
+      <section className="section-card stack-gap apple-page-section">
         {sections.map((section) => (
-          <article className="mini-card" key={section.title}>
+          <article className="mini-card apple-page-subcard" key={section.title}>
             <div className="row-between wrap-row">
               <div>
                 <strong>{section.title}</strong>
@@ -63,7 +63,7 @@ export default async function AdminSystemPage() {
         ))}
       </section>
 
-      <section className="section-card stack-gap">
+      <section className="section-card stack-gap apple-page-section">
         <div className="section-heading compact-heading">
           <div>
             <span className="badge-chip">{text.browserBadge}</span>
@@ -71,12 +71,12 @@ export default async function AdminSystemPage() {
           </div>
         </div>
 
-        <article className="mini-card">
+        <article className="mini-card apple-page-subcard">
           <strong>{text.respondentState}</strong>
           <p className="helper-text">{paths.browserLocalStorage}</p>
         </article>
 
-        <article className="mini-card">
+        <article className="mini-card apple-page-subcard">
           <strong>{text.loginState}</strong>
           <p className="helper-text">{paths.browserCookie}</p>
         </article>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { type User } from "@prisma/client";
 import { isAdmin } from "@/lib/auth";
 import { LogoutButton } from "@/components/logout-button";
+import { ThemeTogglePill } from "@/components/theme-toggle-pill";
 
 type DashboardShellProps = {
   user: User;
@@ -10,7 +11,6 @@ type DashboardShellProps = {
 
 const text = {
   brandTitle: "\u0041\u0049 \u8bbf\u8c08\u8c03\u7814\u5e73\u53f0",
-  brandSubtitle: "\u771f\u4eba\u53d7\u8bbf\u8005\u8bbf\u8c08 \u00b7 \u9879\u76ee\u5de5\u4f5c\u53f0 \u00b7 \u672c\u5730\u6f14\u793a\u7248",
   projects: "\u9879\u76ee\u5de5\u4f5c\u53f0",
   create: "\u521b\u5efa\u8bbf\u8c08",
   users: "\u7528\u6237\u7ba1\u7406",
@@ -32,7 +32,6 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
             <span className="brand-mark">AI</span>
             <span className="brand-copy">
               <strong className="brand-title">{text.brandTitle}</strong>
-              <small className="brand-subtitle">{text.brandSubtitle}</small>
             </span>
           </Link>
         </div>
@@ -60,13 +59,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         </nav>
 
         <div className="nav-right">
-          <div className="user-pill">
-            <span className="badge-dot" />
-            <div className="user-pill-copy">
-              <strong>{user.name}</strong>
-              <small>{admin ? text.admin : text.member}</small>
-            </div>
-          </div>
+          <ThemeTogglePill name={user.name} roleLabel={admin ? text.admin : text.member} />
           <LogoutButton />
         </div>
       </header>

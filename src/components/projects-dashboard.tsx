@@ -23,22 +23,23 @@ type ProjectsDashboardProps = {
 };
 
 const text = {
-  title: "AI \u8bbf\u8c08\u9879\u76ee",
-  subtitle: "\u521b\u5efa\u3001\u7ba1\u7406\u5e76\u53d1\u5e03\u9762\u5411\u771f\u4eba\u53d7\u8bbf\u8005\u7684 AI \u8bbf\u8c08\u9879\u76ee\u3002",
-  searchPlaceholder: "\u641c\u7d22\u9879\u76ee\u540d\u79f0\u6216\u7814\u7a76\u76ee\u6807",
-  createTitle: "\u521b\u5efa\u8bbf\u8c08",
-  createDesc: "\u8bbe\u7f6e\u7814\u7a76\u76ee\u6807\u3001\u95ee\u9898\u3001\u5206\u4eab\u89c4\u5219\u548c\u53d7\u8bbf\u8005\u57fa\u7840\u4fe1\u606f\u5b57\u6bb5\u3002",
-  createAction: "\u5f00\u59cb\u65b0\u9879\u76ee",
-  published: "\u5df2\u53d1\u5e03",
-  draft: "\u8349\u7a3f",
-  updatedAt: "\u66f4\u65b0\u4e8e",
-  question: "\u95ee\u9898",
-  field: "\u5b57\u6bb5",
-  started: "\u5f00\u59cb",
-  completed: "\u5b8c\u6210",
-  latestSession: "\u6700\u8fd1\u4f1a\u8bdd",
-  noSession: "\u6682\u65e0\u8bbf\u8c08\u8bb0\u5f55",
-  openProject: "\u6253\u5f00\u9879\u76ee",
+  workspaceBadge: "项目工作台",
+  title: "AI 访谈项目",
+  subtitle: "创建、管理并发布面向真人受访者的 AI 访谈项目。",
+  searchPlaceholder: "搜索项目名称或研究目标",
+  createTitle: "创建访谈",
+  createDesc: "设置研究目标、问题、分享规则和受访者基础信息字段。",
+  createAction: "开始新项目",
+  published: "已发布",
+  draft: "草稿",
+  updatedAt: "更新于",
+  question: "问题",
+  field: "字段",
+  started: "开始",
+  completed: "完成",
+  latestSession: "最近会话",
+  noSession: "暂无访谈记录",
+  openProject: "打开项目",
 };
 
 export function ProjectsDashboard({ projects }: ProjectsDashboardProps) {
@@ -54,25 +55,27 @@ export function ProjectsDashboard({ projects }: ProjectsDashboardProps) {
   }, [keyword, projects]);
 
   return (
-    <div className="workspace-shell">
-      <section className="hero-panel hero-centered">
-        <span className="badge-chip">项目工作台</span>
-        <h1>{text.title}</h1>
-        <p>{text.subtitle}</p>
+    <div className="workspace-shell apple-page-flow">
+      <section className="hero-panel hero-left apple-page-hero">
+        <div className="apple-page-hero-copy">
+          <span className="badge-chip">{text.workspaceBadge}</span>
+          <h1>{text.title}</h1>
+          <p>{text.subtitle}</p>
 
-        <label className="search-shell" htmlFor="project-search">
-          <Search size={16} />
-          <input
-            id="project-search"
-            onChange={(event) => setKeyword(event.target.value)}
-            placeholder={text.searchPlaceholder}
-            value={keyword}
-          />
-        </label>
+          <label className="search-shell apple-page-search" htmlFor="project-search">
+            <Search size={16} />
+            <input
+              id="project-search"
+              onChange={(event) => setKeyword(event.target.value)}
+              placeholder={text.searchPlaceholder}
+              value={keyword}
+            />
+          </label>
+        </div>
       </section>
 
-      <section className="project-grid">
-        <Link className="project-card project-create-card" href="/projects/new">
+      <section className="project-grid apple-page-grid">
+        <Link className="project-card project-create-card apple-page-grid-card" href="/projects/new">
           <span className="create-icon">
             <Plus size={22} />
           </span>
@@ -82,7 +85,7 @@ export function ProjectsDashboard({ projects }: ProjectsDashboardProps) {
         </Link>
 
         {filtered.map((project) => (
-          <Link className="project-card" href={`/projects/${project.id}`} key={project.id}>
+          <Link className="project-card apple-page-grid-card" href={`/projects/${project.id}`} key={project.id}>
             <div className="project-topline">
               <span className={`status-pill ${project.status === "PUBLISHED" ? "success" : "warning"}`}>
                 {project.status === "PUBLISHED" ? text.published : text.draft}

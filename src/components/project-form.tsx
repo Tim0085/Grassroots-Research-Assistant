@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ImagePlus, Plus, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { AdaptivePreviewImage } from "@/components/adaptive-preview-image";
+import { ModalPortal } from "@/components/modal-portal";
 import { normalizeKey } from "@/lib/utils";
 import { DEFAULT_INTERVIEWER_PROMPT, INTERVIEWER_PROMPT_PRESETS } from "@/lib/interviewer-prompt";
 
@@ -491,7 +492,7 @@ ${presetPrompt}`,
   return (
     <div className="page-section stack-gap project-create-flow">
       {!embedded ? (
-        <section className="hero-panel hero-left">
+        <section className="hero-panel hero-left project-create-hero">
           <div className="project-form-hero-copy">
             <Link className="back-link project-form-back-link" href="/projects">
               {text.back}
@@ -506,7 +507,7 @@ ${presetPrompt}`,
       {error ? <p className="helper-text danger-text wrap-anywhere" role="alert">{error}</p> : null}
       {notice ? <p className="helper-text success-text wrap-anywhere" role="status">{notice}</p> : null}
 
-      <section className="section-card stack-gap form-section-slim">
+      <section className="section-card stack-gap form-section-slim project-create-section">
         <div className="section-heading compact-heading">
           <div>
             <div className="section-kicker">{text.summaryBadge}</div>
@@ -528,7 +529,7 @@ ${presetPrompt}`,
         </div>
       </section>
 
-      <section className="section-card stack-gap disclosure-card">
+      <section className="section-card stack-gap disclosure-card project-create-section project-create-section-disclosure">
         <div className="section-heading compact-heading">
           <div>
             <div className="section-kicker">{text.advancedBadge}</div>
@@ -607,7 +608,7 @@ ${presetPrompt}`,
         ) : null}
       </section>
 
-      <section className="section-card stack-gap disclosure-card form-section-slim">
+      <section className="section-card stack-gap disclosure-card form-section-slim project-create-section project-create-section-disclosure">
         <div className="section-heading compact-heading">
           <div>
             <div className="section-kicker">{text.respondentBadge}</div>
@@ -660,7 +661,7 @@ ${presetPrompt}`,
                     </label>
                   ) : null}
                 </div>
-                <div className="editor-footer">
+                <div className="editor-footer confirm-delete-actions">
                   <label className="switch-line">
                     <span>{text.required}</span>
                     <input checked={field.required} onChange={(event) => updateField(index, { required: event.target.checked })} type="checkbox" />
@@ -676,7 +677,7 @@ ${presetPrompt}`,
         ) : null}
       </section>
 
-      <section className="section-card stack-gap form-section-slim">
+      <section className="section-card stack-gap form-section-slim project-create-section">
         <div className="section-heading compact-heading">
           <div>
             <div className="section-kicker">{text.questionsBadge}</div>
@@ -727,7 +728,7 @@ ${presetPrompt}`,
         </div>
       </section>
 
-      <div className="sticky-footer">
+      <div className="sticky-footer project-create-sticky-footer">
         <div className="editor-footer">
           <Link className="ghost-button" href="/projects">
             {text.cancel}
@@ -744,8 +745,9 @@ ${presetPrompt}`,
       </div>
 
       {fieldPendingDelete ? (
-        <div className="modal-backdrop" onClick={() => setFieldPendingDeleteIndex(null)}>
-          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+        <ModalPortal>
+          <div className="modal-backdrop" onClick={() => setFieldPendingDeleteIndex(null)}>
+          <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading compact-heading">
               <div>
                 <span className="badge-chip">{text.fieldConfirmBadge}</span>
@@ -759,7 +761,7 @@ ${presetPrompt}`,
               <p className="helper-text wrap-anywhere">{fieldPendingDelete.key.trim() || text.fieldFallbackLabel}</p>
             </section>
 
-            <div className="editor-footer">
+            <div className="editor-footer confirm-delete-actions">
               <button className="ghost-button" onClick={() => setFieldPendingDeleteIndex(null)} type="button">
                 {text.fieldConfirmCancel}
               </button>
@@ -769,12 +771,14 @@ ${presetPrompt}`,
               </button>
             </div>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       ) : null}
 
       {questionPendingDelete ? (
-        <div className="modal-backdrop" onClick={() => setQuestionPendingDeleteIndex(null)}>
-          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+        <ModalPortal>
+          <div className="modal-backdrop" onClick={() => setQuestionPendingDeleteIndex(null)}>
+          <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading compact-heading">
               <div>
                 <span className="badge-chip">{text.questionConfirmBadge}</span>
@@ -788,7 +792,7 @@ ${presetPrompt}`,
               <p className="helper-text wrap-anywhere">{questionTypeLabel(questionPendingDelete.questionType)}</p>
             </section>
 
-            <div className="editor-footer">
+            <div className="editor-footer confirm-delete-actions">
               <button className="ghost-button" onClick={() => setQuestionPendingDeleteIndex(null)} type="button">
                 {text.questionConfirmCancel}
               </button>
@@ -798,11 +802,13 @@ ${presetPrompt}`,
               </button>
             </div>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       ) : null}
 
       {questionModal ? (
-        <div className="modal-backdrop" onClick={() => setQuestionModal(null)}>
+        <ModalPortal>
+          <div className="modal-backdrop" onClick={() => setQuestionModal(null)}>
           <div className="modal-card wide-modal" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading compact-heading">
               <div>
@@ -886,7 +892,8 @@ ${presetPrompt}`,
               <button className="primary-button" onClick={saveQuestionModal} type="button">{text.saveQuestion}</button>
             </div>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       ) : null}
     </div>
   );

@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ProjectForm, type ProjectEditorState } from "@/components/project-form";
 import { RecomputeAnalysisButton } from "@/components/recompute-analysis-button";
+import { ModalPortal } from "@/components/modal-portal";
 import { formatDateTime } from "@/lib/utils";
 
 type ShareLinkItem = {
@@ -481,7 +482,8 @@ export function ProjectWorkbench({
       </div>
 
       {selectedSession ? (
-        <div className="modal-backdrop" onClick={() => setSelectedSession(null)}>
+        <ModalPortal>
+          <div className="modal-backdrop" onClick={() => setSelectedSession(null)}>
           <div className="modal-card wide-modal" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading">
               <div>
@@ -532,7 +534,8 @@ export function ProjectWorkbench({
               </button>
             </div>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       ) : null}
     </div>
   );

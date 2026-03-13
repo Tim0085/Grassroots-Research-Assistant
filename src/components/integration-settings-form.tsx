@@ -48,7 +48,7 @@ type ProviderKey = keyof DraftState;
 const text = {
   admin: "管理后台",
   title: "可视化 API 配置",
-  desc: "管理员录入后的密钥优先保存到本机 SQLite 中，并使用 `AUTH_SECRET` 派生密钥进行加密；`.env` 仅作为回退。",
+  desc: "管理员录入后的密钥优先保存到本地 SQLite 中，并使用 `AUTH_SECRET` 派生密钥进行加密；`.env` 仅作为回退。",
   dbSource: "数据库配置",
   envSource: ".env 回退",
   noneSource: "未配置",
@@ -278,32 +278,32 @@ export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSett
   }
 
   return (
-    <div className="page-section stack-gap">
-      <section className="hero-panel hero-left">
-        <div>
+    <div className="page-section stack-gap apple-page-flow integration-page-flow">
+      <section className="hero-panel hero-left apple-page-hero">
+        <div className="apple-page-hero-copy">
           <span className="badge-chip">{text.admin}</span>
           <h1>{text.title}</h1>
           <p>{text.desc}</p>
         </div>
       </section>
 
-      <div className="grid-two">
+      <div className="grid-two integration-provider-grid">
         {providers.map((provider) => {
           const isPending = pendingAction?.startsWith(provider) ?? false;
 
           if (provider === "DOUBAO") {
             const draft = drafts.DOUBAO;
             return (
-              <section className="integration-card" key={provider}>
-                <div className="section-heading compact-heading">
-                  <div>
+              <section className="integration-card apple-page-section" key={provider}>
+                <div className="section-heading compact-heading integration-card-head">
+                  <div className="integration-card-head-copy">
                     <span className="badge-chip">{text.doubao}</span>
                     <h2>{text.doubaoTitle}</h2>
-                    <p>{text.currentSource}{sourceLabel(draft.source)}</p>
+                    <p className="integration-card-source">{text.currentSource}{sourceLabel(draft.source)}</p>
                   </div>
                 </div>
 
-                <label className="switch-line">
+                <label className="switch-line integration-card-toggle">
                   <span>{text.enableProvider}</span>
                   <input checked={draft.isEnabled} onChange={(event) => updateDoubao({ isEnabled: event.target.checked })} type="checkbox" />
                 </label>
@@ -314,7 +314,7 @@ export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSett
                     <input className="text-input" onChange={(event) => updateDoubao({ baseUrl: event.target.value })} value={draft.baseUrl} />
                   </label>
 
-                  <label className="form-field">
+                  <label className="form-field full-span">
                     <span className="form-label">模型 / Endpoint</span>
                     <input className="text-input" onChange={(event) => updateDoubao({ modelOrEndpoint: event.target.value })} value={draft.modelOrEndpoint} />
                   </label>
@@ -338,16 +338,18 @@ export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSett
                   </label>
                 </div>
 
-                <div className="meta-list compact-meta">
-                  <div className="meta-row"><span>{text.updatedAt}</span><strong>{draft.updatedAt ?? "-"}</strong></div>
-                  <div className="meta-row"><span>{text.updatedBy}</span><strong>{draft.updatedByName ?? "-"}</strong></div>
-                </div>
+                <div className="integration-card-footer">
+                  <div className="meta-list compact-meta integration-card-meta">
+                    <div className="meta-row"><span>{text.updatedAt}</span><strong>{draft.updatedAt ?? "-"}</strong></div>
+                    <div className="meta-row"><span>{text.updatedBy}</span><strong>{draft.updatedByName ?? "-"}</strong></div>
+                  </div>
 
-                {messages[provider] ? <p className="helper-text wrap-anywhere" style={{ whiteSpace: "pre-wrap" }}>{messages[provider]}</p> : null}
+                  {messages[provider] ? <p className="helper-text wrap-anywhere integration-card-feedback" style={{ whiteSpace: "pre-wrap" }}>{messages[provider]}</p> : null}
 
-                <div className="action-row wrap-row">
-                  <button className="ghost-button action-ghost-button" disabled={isPending} onClick={testDoubao} type="button">{isPending ? text.processing : text.doubaoTest}</button>
-                  <button className="primary-button" disabled={isPending} onClick={() => save(provider)} type="button">{isPending ? text.saving : text.save}</button>
+                  <div className="action-row wrap-row integration-card-actions">
+                    <button className="ghost-button action-ghost-button" disabled={isPending} onClick={testDoubao} type="button">{isPending ? text.processing : text.doubaoTest}</button>
+                    <button className="primary-button" disabled={isPending} onClick={() => save(provider)} type="button">{isPending ? text.saving : text.save}</button>
+                  </div>
                 </div>
               </section>
             );
@@ -355,16 +357,16 @@ export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSett
 
           const draft = drafts.TENCENT_SPEECH;
           return (
-            <section className="integration-card" key={provider}>
-              <div className="section-heading compact-heading">
-                <div>
+            <section className="integration-card apple-page-section" key={provider}>
+              <div className="section-heading compact-heading integration-card-head">
+                <div className="integration-card-head-copy">
                   <span className="badge-chip">{text.tencent}</span>
                   <h2>{text.tencentTitle}</h2>
-                  <p>{text.currentSource}{sourceLabel(draft.source)}</p>
+                  <p className="integration-card-source">{text.currentSource}{sourceLabel(draft.source)}</p>
                 </div>
               </div>
 
-              <label className="switch-line">
+              <label className="switch-line integration-card-toggle">
                 <span>{text.enableProvider}</span>
                 <input checked={draft.isEnabled} onChange={(event) => updateTencent({ isEnabled: event.target.checked })} type="checkbox" />
               </label>
@@ -380,13 +382,13 @@ export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSett
                   <input className="text-input" onChange={(event) => updateTencent({ region: event.target.value })} value={draft.region} />
                 </label>
 
-                <label className="form-field">
+                <label className="form-field full-span">
                   <span className="form-label">SecretId</span>
                   <input className="text-input" onChange={(event) => updateTencent({ secretId: event.target.value })} placeholder={text.leaveSecretId} type="password" value={draft.secretId} />
                   <span className="helper-text">{text.masked}{draft.maskedSecretId}</span>
                 </label>
 
-                <label className="form-field">
+                <label className="form-field full-span">
                   <span className="form-label">SecretKey</span>
                   <input className="text-input" onChange={(event) => updateTencent({ secretKey: event.target.value })} placeholder={text.leaveSecretKey} type="password" value={draft.secretKey} />
                   <span className="helper-text">{text.masked}{draft.maskedSecretKey}</span>
@@ -424,17 +426,19 @@ export function IntegrationSettingsForm({ initialIntegrations }: IntegrationSett
                 </label>
               </div>
 
-              <div className="meta-list compact-meta">
-                <div className="meta-row"><span>{text.updatedAt}</span><strong>{draft.updatedAt ?? "-"}</strong></div>
-                <div className="meta-row"><span>{text.updatedBy}</span><strong>{draft.updatedByName ?? "-"}</strong></div>
-              </div>
+              <div className="integration-card-footer">
+                <div className="meta-list compact-meta integration-card-meta">
+                  <div className="meta-row"><span>{text.updatedAt}</span><strong>{draft.updatedAt ?? "-"}</strong></div>
+                  <div className="meta-row"><span>{text.updatedBy}</span><strong>{draft.updatedByName ?? "-"}</strong></div>
+                </div>
 
-              {messages[provider] ? <p className="helper-text wrap-anywhere" style={{ whiteSpace: "pre-wrap" }}>{messages[provider]}</p> : null}
+                {messages[provider] ? <p className="helper-text wrap-anywhere integration-card-feedback" style={{ whiteSpace: "pre-wrap" }}>{messages[provider]}</p> : null}
 
-              <div className="action-row wrap-row">
-                <button className="ghost-button action-ghost-button" disabled={isPending} onClick={() => testTencent("asr")} type="button">{isPending ? text.processing : text.tencentAsrTest}</button>
-                <button className="ghost-button action-ghost-button" disabled={isPending} onClick={() => testTencent("tts")} type="button">{isPending ? text.processing : text.tencentTtsTest}</button>
-                <button className="primary-button" disabled={isPending} onClick={() => save(provider)} type="button">{isPending ? text.saving : text.save}</button>
+                <div className="action-row wrap-row integration-card-actions">
+                  <button className="ghost-button action-ghost-button" disabled={isPending} onClick={() => testTencent("asr")} type="button">{isPending ? text.processing : text.tencentAsrTest}</button>
+                  <button className="ghost-button action-ghost-button" disabled={isPending} onClick={() => testTencent("tts")} type="button">{isPending ? text.processing : text.tencentTtsTest}</button>
+                  <button className="primary-button" disabled={isPending} onClick={() => save(provider)} type="button">{isPending ? text.saving : text.save}</button>
+                </div>
               </div>
             </section>
           );

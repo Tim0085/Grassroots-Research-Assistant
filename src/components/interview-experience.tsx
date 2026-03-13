@@ -1177,16 +1177,14 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
     ? `\u6b63\u5728\u601d\u8003\u5e76\u751f\u6210\u4e0b\u4e00\u9898 \u00b7 \u5df2\u7b49\u5f85 ${submitElapsedSeconds} \u79d2`
     : "\u6b63\u5728\u601d\u8003\u5e76\u751f\u6210\u4e0b\u4e00\u9898";
   const voicePanelHint = recording
-    ? "正在实时转写，说完后点击“停止录音”。"
+    ? "???????????????????"
     : asrConnecting
-      ? "正在连接腾讯云实时识别..."
+      ? "???????????..."
       : asrFinalizing
-        ? "正在收敛最后一段识别结果..."
+        ? "????????????..."
         : audioSaving
-          ? "录音正在后台保存，不影响你继续检查并提交文字答案。"
-          : project.saveInterviewAudio
-            ? "说话时会边录边出字；停止后只保存录音，不再等待整段转写。"
-            : "说话时会边录边出字；停止后默认不保存录音，只保留文字内容。";
+          ? "?????????????????????????"
+          : null;
 
   const floatingToolbar = session && toolbarMounted
     ? createPortal(
@@ -1473,7 +1471,7 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
                         </button>
                       </div>
                     </div>
-                    <p className="helper-text">{voicePanelHint}</p>
+                    {voicePanelHint ? <p className="helper-text">{voicePanelHint}</p> : null}
                     {audioSaveWarning ? <p className="helper-text danger-text wrap-anywhere" role="status">{audioSaveWarning}</p> : null}
                   </div>
                 ) : (

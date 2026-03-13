@@ -2,6 +2,7 @@
 
 import { Copy, Link2, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { ModalPortal } from "@/components/modal-portal";
 
 type ShareLinkItem = {
   id: string;
@@ -329,7 +330,8 @@ export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }:
       </section>
 
       {confirmingLink ? (
-        <div className="modal-backdrop" onClick={() => setConfirmingLinkId(null)}>
+        <ModalPortal>
+          <div className="modal-backdrop" onClick={() => setConfirmingLinkId(null)}>
           <div className="modal-card" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading compact-heading">
               <div>
@@ -354,7 +356,8 @@ export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }:
               </button>
             </div>
           </div>
-        </div>
+          </div>
+        </ModalPortal>
       ) : null}
     </div>
   );
