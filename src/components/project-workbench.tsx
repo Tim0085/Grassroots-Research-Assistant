@@ -1,13 +1,18 @@
 ﻿"use client";
 
 import Link from "next/link";
-import { Copy, Eye, FileDown, Trash2 } from "lucide-react";
+import { Copy, Eye, FileDown, FileJson, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ProjectForm, type ProjectEditorState } from "@/components/project-form";
 import { RecomputeAnalysisButton } from "@/components/recompute-analysis-button";
 import { ModalPortal } from "@/components/modal-portal";
 import { formatDateTime } from "@/lib/utils";
+import {
+  buildSessionExportPayload,
+  downloadSessionExcel,
+  downloadSessionJson,
+} from "@/lib/session-export";
 
 type ShareLinkItem = {
   id: string;
@@ -125,7 +130,11 @@ const text = {
   content: "\u8bbf\u8c08\u5185\u5bb9",
   mainPrompt: "\u4e3b\u95ee\u9898",
   followUp: "AI \u8ffd\u95ee",
-  downloadPdf: "\u4e0b\u8f7d PDF",
+  exportExcel: "\u5bfc\u51fa Excel",
+  exportJson: "\u5bfc\u51fa JSON",
+  exportExcelFailed: "\u5bfc\u51fa Excel \u5931\u8d25\u3002",
+  exportJsonFailed: "\u5bfc\u51fa JSON \u5931\u8d25\u3002",
+  exporting: "\u5bfc\u51fa\u4e2d...",
   close: "\u5173\u95ed",
   copy: "\u590d\u5236",
 };
@@ -160,6 +169,7 @@ export function ProjectWorkbench({
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [exportingFormat, setExportingFormat] = useState<"excel" | "json" | null>(null);
 
   const filteredSessions = useMemo(() => {
     if (filter === "ALL") return sessions;
@@ -244,6 +254,34 @@ export function ProjectWorkbench({
       setActionError(text.networkFailed);
     } finally {
       setDeletingSessionId(null);
+    }
+  }
+
+  async function exportSession(format: "excel" | "json") {
+    if (!selectedSession) {
+      return;
+    }
+
+    setActionError(null);
+    setExportingFormat(format);
+
+    try {
+      const payload = buildSessionExportPayload({
+        projectId,
+        projectName,
+        session: selectedSession,
+      });
+
+      if (format === "excel") {
+        await downloadSessionExcel(payload);
+      } else {
+        downloadSessionJson(payload);
+      }
+    } catch (error) {
+      console.error("Session export failed", error);
+      setActionError(format === "excel" ? text.exportExcelFailed : text.exportJsonFailed);
+    } finally {
+      setExportingFormat(null);
     }
   }
 
@@ -344,10 +382,6 @@ export function ProjectWorkbench({
                           <Eye size={16} />
                           {text.view}
                         </button>
-                        <a className="ghost-button" href={`/api/interview/sessions/${session.id}/pdf`}>
-                          <FileDown size={16} />
-                          PDF
-                        </a>
                         <button
                           className="ghost-button danger-ghost"
                           disabled={deletingSessionId === session.id}
@@ -484,7 +518,7 @@ export function ProjectWorkbench({
       {selectedSession ? (
         <ModalPortal>
           <div className="modal-backdrop" onClick={() => setSelectedSession(null)}>
-          <div className="modal-card wide-modal" onClick={(event) => event.stopPropagation()}>
+          <div className="modal-card wide-modal session-detail-modal" onClick={(event) => event.stopPropagation()}>
             <div className="section-heading">
               <div>
                 <div className="section-kicker">{text.detailBadge}</div>
@@ -493,7 +527,7 @@ export function ProjectWorkbench({
               </div>
             </div>
 
-            <section className="mini-card stack-gap">
+            <section className="mini-card stack-gap session-detail-respondent">
               <strong>{text.respondentInfo}</strong>
               <div className="meta-list">
                 {Object.keys(selectedSession.respondentMeta).length ? (
@@ -509,7 +543,7 @@ export function ProjectWorkbench({
               </div>
             </section>
 
-            <section className="stack-gap small-gap">
+            <section className="stack-gap session-detail-content">
               <strong>{text.content}</strong>
               {selectedSession.turns.map((turn) => (
                 <article className="mini-card" key={turn.id}>
@@ -524,12 +558,28 @@ export function ProjectWorkbench({
               ))}
             </section>
 
-            <div className="editor-footer">
-              <a className="secondary-button" href={`/api/interview/sessions/${selectedSession.id}/pdf`}>
-                <FileDown size={16} />
-                {text.downloadPdf}
-              </a>
-              <button className="ghost-button" onClick={() => setSelectedSession(null)} type="button">
+            <div className="editor-footer wrap-row session-detail-actions">
+              <div className="session-detail-action-group">
+                <button
+                  className="secondary-button"
+                  disabled={exportingFormat !== null}
+                  onClick={() => exportSession("excel")}
+                  type="button"
+                >
+                  <FileDown size={16} />
+                  {exportingFormat === "excel" ? text.exporting : text.exportExcel}
+                </button>
+                <button
+                  className="ghost-button action-ghost-button"
+                  disabled={exportingFormat !== null}
+                  onClick={() => exportSession("json")}
+                  type="button"
+                >
+                  <FileJson size={16} />
+                  {exportingFormat === "json" ? text.exporting : text.exportJson}
+                </button>
+              </div>
+              <button className="ghost-button session-detail-close" onClick={() => setSelectedSession(null)} type="button">
                 {text.close}
               </button>
             </div>

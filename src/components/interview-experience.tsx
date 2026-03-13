@@ -307,6 +307,7 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
   const promptAudioRef = useRef<HTMLAudioElement | null>(null);
   const promptAudioUrlRef = useRef<string | null>(null);
   const promptFetchAbortRef = useRef<AbortController | null>(null);
+  const promptPlaybackRequestRef = useRef(0);
   const currentQuestionRef = useRef<HTMLElement | null>(null);
   const composerRef = useRef<HTMLElement | null>(null);
   const previousPromptSignatureRef = useRef("");
@@ -392,6 +393,7 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
   }, []);
 
   const stopPromptPlayback = useCallback((clearPromptError = false, skipStateReset = false) => {
+    promptPlaybackRequestRef.current += 1;
     promptFetchAbortRef.current?.abort();
     promptFetchAbortRef.current = null;
 
@@ -607,6 +609,8 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
 
     stopPromptPlayback(true);
 
+    const playbackRequestId = promptPlaybackRequestRef.current;
+
     const controller = new AbortController();
     promptFetchAbortRef.current = controller;
     setPromptLoading(true);
@@ -625,7 +629,7 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
       }
 
       const audioBlob = await response.blob();
-      if (controller.signal.aborted) {
+      if (controller.signal.aborted || promptPlaybackRequestRef.current !== playbackRequestId) {
         return;
       }
 
@@ -636,12 +640,20 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
       promptAudioUrlRef.current = audioUrl;
 
       audio.addEventListener("ended", () => {
+        if (promptPlaybackRequestRef.current !== playbackRequestId) {
+          return;
+        }
+
         setPromptPlaying(false);
         releasePromptAudioUrl();
         promptAudioRef.current = null;
       });
 
       audio.addEventListener("error", () => {
+        if (promptPlaybackRequestRef.current !== playbackRequestId) {
+          return;
+        }
+
         setPromptPlaying(false);
         setPromptError("题目播报失败，请稍后重试。");
         releasePromptAudioUrl();
@@ -649,9 +661,19 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
       });
 
       await audio.play();
+
+      if (promptPlaybackRequestRef.current !== playbackRequestId) {
+        audio.pause();
+        return;
+      }
+
       setPromptPlaying(true);
     } catch (error) {
-      if (controller.signal.aborted) {
+      if (
+        controller.signal.aborted ||
+        promptPlaybackRequestRef.current !== playbackRequestId ||
+        (error instanceof Error && error.name === "AbortError")
+      ) {
         return;
       }
 
@@ -667,7 +689,9 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
         promptFetchAbortRef.current = null;
       }
 
-      setPromptLoading(false);
+      if (promptPlaybackRequestRef.current === playbackRequestId) {
+        setPromptLoading(false);
+      }
     }
   }, [currentQuestion, releasePromptAudioUrl, session, stopPromptPlayback]);
 

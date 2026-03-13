@@ -41,7 +41,7 @@ Grassroots Research Assistant 是一个面向基层调研、深度访谈与问�
 - 分享链接管理：启用、停用、设置有效期、限制最大会话数。
 - 项目工作台：统一查看项目设置、访谈记录、分享信息和报告摘要。
 - 项目分析页：查看统计指标、摘要、标签、逐轮内容。
-- 数据导出：CSV、Excel、单会话 PDF。
+- 数据导出：CSV、Excel、单会话 Excel / JSON。
 - 管理后台：用户管理、系统信息、集成配置管理。
 
 ### 2.2 受访者端
@@ -74,7 +74,7 @@ Grassroots Research Assistant 是一个面向基层调研、深度访谈与问�
 - 数据库 ORM：`Prisma 6.16.0`
 - 默认数据库：`SQLite`
 - 认证：基于 Cookie 的登录态
-- 数据导出：`xlsx`、`pdfkit`
+- 数据导出：`xlsx`
 - 语音 SDK：`tencentcloud-sdk-nodejs`
 - 测试：`Vitest`
 - 代码检查：`ESLint`
@@ -124,10 +124,10 @@ Grassroots Research Assistant 是一个面向基层调研、深度访谈与问�
 - `Node.js 20 LTS` 或更高版本
 - `npm 10+`
 - Windows / macOS / Linux 均可运行开发环境
-- 若需要导出中文 PDF，Windows 环境建议系统中存在中文字体，例如：
-  - `C:/Windows/Fonts/simhei.ttf`
-  - `C:/Windows/Fonts/msyh.ttf`
-  - `C:/Windows/Fonts/simkai.ttf`
+- 如需查看 Excel 导出文件，建议本机安装 Microsoft Excel、WPS 或兼容表格软件
+- 浏览器端单会话导出支持 Excel 与 JSON
+- 项目级导出仍支持 CSV 与 Excel
+
 
 如果你计划完整体验语音能力，还需要：
 
@@ -453,14 +453,14 @@ npm run dev
 - 问题级摘要
 - 代表性逐轮记录
 - CSV 导出
-- Excel 导出
+- Excel / JSON 导出
 - 重新计算分析
 
 导出说明：
 
 - CSV：主要导出会话级数据
-- Excel：同时包含会话表与逐轮内容表
-- PDF：单条会话详情可单独导出 PDF
+- Excel：项目级导出同时包含会话表与逐轮内容表
+- 单会话：在会话详情中可导出 Excel 或 JSON
 
 ---
 
@@ -690,7 +690,7 @@ https://ark.cn-beijing.volces.com/api/v3
 - `/api/interview/transcribe`
 - `/api/interview/asr/token`
 - `/api/interview/tts`
-- `/api/interview/sessions/[id]/pdf`
+- `/api/interview/sessions/[id]/pdf`（已废弃，仅返回 410 提示）
 - `/api/admin/integrations`
 - `/api/admin/integrations/test`
 - `/api/admin/users`
@@ -816,7 +816,7 @@ npm test
 1. 进入项目分析页
 2. 尝试导出 CSV
 3. 尝试导出 Excel
-4. 打开单条会话，尝试导出 PDF
+4. 打开单条会话，尝试导出 Excel / JSON
 
 ---
 
@@ -863,9 +863,9 @@ npm test
 
 但与旧版不同的是，文本通常已经在录音过程中出现，不需要再等待整段录音识别完成后才看到内容。
 
-### 17.6 为什么 PDF 中文显示异常？
+### 17.6 为什么旧的 PDF 链接会返回 410？
 
-通常与运行环境字体有关。建议在 Windows 环境下确认存在常见中文字体文件，并确保 Node.js 进程可读取这些字体。
+这是兼容性废弃提示。单会话 PDF 导出已经下线，请改为在会话详情中导出 Excel 或 JSON。
 
 ### 17.7 数据库迁移后第三方配置失效怎么办？
 

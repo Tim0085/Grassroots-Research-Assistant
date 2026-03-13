@@ -1,7 +1,7 @@
 "use client";
 
 import { MoonStar, SunMedium } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { DEFAULT_THEME, getNextThemeMode, resolveThemeMode, THEME_STORAGE_KEY, type ThemeMode } from "@/lib/theme";
 
 type ThemeTogglePillProps = {
@@ -9,23 +9,33 @@ type ThemeTogglePillProps = {
   roleLabel: string;
 };
 
+const THEME_CHANGE_EVENT = "grassroots-theme-change";
+
+function subscribeToTheme(callback: () => void) {
+  if (typeof window === "undefined") {
+    return () => {};
+  }
+
+  const handleThemeChange = () => callback();
+  window.addEventListener("storage", handleThemeChange);
+  window.addEventListener(THEME_CHANGE_EVENT, handleThemeChange);
+
+  return () => {
+    window.removeEventListener("storage", handleThemeChange);
+    window.removeEventListener(THEME_CHANGE_EVENT, handleThemeChange);
+  };
+}
+
+function getThemeSnapshot(): ThemeMode {
+  if (typeof document === "undefined") {
+    return DEFAULT_THEME;
+  }
+
+  return resolveThemeMode(document.documentElement.dataset.theme);
+}
+
 export function ThemeTogglePill({ name, roleLabel }: ThemeTogglePillProps) {
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    if (typeof document === "undefined") {
-      return DEFAULT_THEME;
-    }
-
-    return resolveThemeMode(document.documentElement.dataset.theme);
-  });
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-    }
-  }, [theme]);
+  const theme = useSyncExternalStore(subscribeToTheme, getThemeSnapshot, () => DEFAULT_THEME);
 
   const nextThemeLabel = useMemo(
     () =>
@@ -37,11 +47,23 @@ export function ThemeTogglePill({ name, roleLabel }: ThemeTogglePillProps) {
   const modeLabel = theme === "light" ? "\u6d45\u8272" : "\u6df1\u8272";
   const Icon = theme === "light" ? SunMedium : MoonStar;
 
+  const toggleTheme = () => {
+    const nextTheme = getNextThemeMode(theme);
+    document.documentElement.dataset.theme = nextTheme;
+
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+    } catch {
+    }
+
+    window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
+  };
+
   return (
     <button
       aria-label={nextThemeLabel}
       className="user-pill theme-toggle-pill"
-      onClick={() => setTheme((currentTheme) => getNextThemeMode(currentTheme))}
+      onClick={toggleTheme}
       title={nextThemeLabel}
       type="button"
     >
