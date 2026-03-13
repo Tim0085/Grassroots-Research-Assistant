@@ -10,7 +10,9 @@ type DashboardShellProps = {
 };
 
 const text = {
-  brandTitle: "\u0041\u0049 \u8bbf\u8c08\u8c03\u7814\u5e73\u53f0",
+  brandMark: "AI",
+  brandTitle: "\u6167\u8fbe",
+  brandSubtitle: "\u667a\u6167\u8c03\u7814\uff0c\u968f\u65f6\u53ef\u8fbe",
   projects: "\u9879\u76ee\u5de5\u4f5c\u53f0",
   create: "\u521b\u5efa\u8bbf\u8c08",
   users: "\u7528\u6237\u7ba1\u7406",
@@ -29,9 +31,10 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
       <header className="dashboard-nav">
         <div className="nav-left">
           <Link className="brand-block" href="/projects">
-            <span className="brand-mark">AI</span>
+            <span className="brand-mark">{text.brandMark}</span>
             <span className="brand-copy">
               <strong className="brand-title">{text.brandTitle}</strong>
+              <small className="brand-subtitle">{text.brandSubtitle}</small>
             </span>
           </Link>
         </div>
