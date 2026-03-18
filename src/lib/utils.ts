@@ -59,10 +59,57 @@ export function maskSecret(secret: string | null | undefined) {
   return `${secret.slice(0, 3)}${"*".repeat(Math.max(4, secret.length - 6))}${secret.slice(-3)}`;
 }
 
-export function getStoragePaths() {
+function resolveDatabaseFilePaths(databaseUrl: string | undefined) {
+  const defaultAbsolute = path.join(process.cwd(), "prisma", "dev.db");
+  const defaultRelative = "prisma/dev.db";
+
+  if (!databaseUrl?.trim()) {
+    return {
+      databaseRelative: defaultRelative,
+      databaseAbsolute: defaultAbsolute,
+    };
+  }
+
+  const normalizedUrl = databaseUrl.trim();
+
+  if (!normalizedUrl.startsWith("file:")) {
+    return {
+      databaseRelative: normalizedUrl,
+      databaseAbsolute: normalizedUrl,
+    };
+  }
+
+  const filePath = normalizedUrl.slice("file:".length);
+
+  if (!filePath) {
+    return {
+      databaseRelative: defaultRelative,
+      databaseAbsolute: defaultAbsolute,
+    };
+  }
+
+  if (path.isAbsolute(filePath)) {
+    return {
+      databaseRelative: filePath,
+      databaseAbsolute: filePath,
+    };
+  }
+
+  const absolutePath = path.resolve(process.cwd(), "prisma", filePath);
+  const relativePath = path.relative(process.cwd(), absolutePath).replace(/\\/g, "/") || defaultRelative;
+
   return {
-    databaseRelative: "prisma/dev.db",
-    databaseAbsolute: path.join(process.cwd(), "prisma", "dev.db"),
+    databaseRelative: relativePath,
+    databaseAbsolute: absolutePath,
+  };
+}
+
+export function getStoragePaths() {
+  const databasePaths = resolveDatabaseFilePaths(process.env.DATABASE_URL);
+
+  return {
+    databaseRelative: databasePaths.databaseRelative,
+    databaseAbsolute: databasePaths.databaseAbsolute,
     audioUploadsRelative: "public/uploads/audio",
     audioUploadsAbsolute: path.join(process.cwd(), "public", "uploads", "audio"),
     questionUploadsRelative: "public/uploads/questions",

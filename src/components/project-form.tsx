@@ -2,12 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ImagePlus, Plus, Trash2, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { ImagePlus, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { AdaptivePreviewImage } from "@/components/adaptive-preview-image";
 import { ModalPortal } from "@/components/modal-portal";
-import { normalizeKey } from "@/lib/utils";
-import { DEFAULT_INTERVIEWER_PROMPT, INTERVIEWER_PROMPT_PRESETS } from "@/lib/interviewer-prompt";
+import { formatDateTime, normalizeKey } from "@/lib/utils";
+import {
+  DEFAULT_INTERVIEWER_PROMPT,
+  DEFAULT_INTERVIEW_BACKGROUND_PROMPT,
+  INTERVIEWER_PROMPT_PRESETS,
+} from "@/lib/interviewer-prompt";
 
 export type FieldType = "TEXT" | "TEXTAREA" | "NUMBER" | "SELECT";
 export type QuestionType = "OPEN" | "SINGLE" | "MULTI";
@@ -50,6 +54,10 @@ type ProjectFormProps = {
   initialValue?: ProjectEditorState;
   mode?: "create" | "edit";
   embedded?: boolean;
+  isAdmin?: boolean;
+  activeSessionCount?: number;
+  deleteRequestedAt?: string | null;
+  deleteRequestedByName?: string | null;
 };
 
 type QuestionModalState = {
@@ -60,6 +68,8 @@ type QuestionModalState = {
   imageUrl: string;
   optionsText: string;
 };
+
+type ProjectDeleteModalState = null | "blocked" | "request" | "confirm" | "withdraw" | "reject";
 
 const text = {
   intro: "\u60a8\u597d\uff0c\u611f\u8c22\u60a8\u53c2\u4e0e\u672c\u6b21\u8bbf\u8c08\uff0c\u8bf7\u6839\u636e\u771f\u5b9e\u60c5\u51b5\u4f5c\u7b54\u3002",
@@ -76,6 +86,7 @@ const text = {
   saveFailed: "\u4fdd\u5b58\u9879\u76ee\u5931\u8d25\u3002",
   publishSuccess: "\u9879\u76ee\u53d1\u5e03\u6210\u529f\u3002",
   draftSuccess: "\u8349\u7a3f\u4fdd\u5b58\u6210\u529f\u3002",
+  deleteRequestedSuccess: "删除申请已提交，等待管理员确认。",
   back: "\u2190 \u8fd4\u56de\u9879\u76ee\u5217\u8868",
   editBadge: "\u7f16\u8f91\u9879\u76ee",
   createBadge: "\u521b\u5efa\u9879\u76ee",
@@ -89,13 +100,11 @@ const text = {
   projectName: "\u9879\u76ee\u540d\u79f0",
   maxFollowUps: "\u6bcf\u4e2a\u4e3b\u95ee\u9898\u6700\u5927\u8ffd\u95ee\u6b21\u6570",
   saveAudioLabel: "\u4fdd\u5b58\u53d7\u8bbf\u8005\u5f55\u97f3",
-  saveAudioHelp: "\u5173\u95ed\u540e\uff0c\u8bbf\u8c08\u4e2d\u53ea\u4fdd\u7559\u5b9e\u65f6\u8f6c\u5199\u6587\u5b57\uff0c\u9ed8\u8ba4\u4e0d\u843d\u5e93\u5f55\u97f3\u6587\u4ef6\u3002",
+  saveAudioHelp: "\u5173\u95ed\u540e\u4ec5\u4fdd\u7559\u8f6c\u5199\u6587\u5b57\u3002",
   objective: "\u7814\u7a76\u76ee\u6807",
   background: "\u8bbf\u8c08\u80cc\u666f / \u7cfb\u7edf\u63d0\u793a\u8bcd",
   interviewerPromptLabel: "\u5927\u6a21\u578b\u63d0\u95ee\u63d0\u793a\u8bcd",
-  interviewerPromptDesc: "\u7528\u4e8e\u6539\u5199\u4e3b\u95ee\u9898\u548c\u7edf\u4e00 AI \u8ffd\u95ee\u8bed\u6c14\uff0c\u4e0d\u6539\u53d8\u539f\u95ee\u9898\u7684\u6838\u5fc3\u610f\u56fe\u3002",
-  interviewerPromptPresetsLabel: "\u63d0\u95ee\u98ce\u683c\u9884\u8bbe",
-  interviewerPromptPresetsDesc: "\u70b9\u51fb\u4e0b\u65b9\u9884\u8bbe\u4f1a\u8ffd\u52a0\u5230\u5f53\u524d\u63d0\u95ee\u63d0\u793a\u8bcd\uff0c\u53ef\u4ee5\u53e0\u52a0\u591a\u4e2a\u98ce\u683c\u3002",
+  interviewerPromptPresetsLabel: "\u98ce\u683c\u9884\u8bbe",
   resetPrompt: "\u6062\u590d\u9ed8\u8ba4",
   introText: "\u5f00\u573a\u8bf4\u660e",
   consentText: "\u540c\u610f\u63d0\u793a",
@@ -151,9 +160,55 @@ const text = {
   publishing: "\u53d1\u5e03\u4e2d...",
   publishProject: "\u53d1\u5e03\u9879\u76ee",
   createAndPublish: "\u521b\u5efa\u5e76\u53d1\u5e03",
+  deleteProject: "删除项目",
+  requestDelete: "申请删除项目",
+  withdrawDeleteRequest: "撤回删除申请",
+  rejectDeleteRequest: "驳回删除申请",
+  waitingDeleteApproval: "等待管理员确认",
+  confirmDeleteProject: "确认删除项目",
+  deleteSubmitting: "处理中...",
+  blockedDeleteBadge: "暂不可删除",
+  blockedDeleteTitle: "当前还有进行中的访谈",
+  blockedDeleteAcknowledge: "我知道了",
+  requestDeleteBadge: "删除申请",
+  requestDeleteTitle: "确认提交删除申请吗？",
+  requestDeleteDesc: "项目会在管理员确认后被删除。若需保留历史数据，请先导出。",
+  requestDeleteCancel: "先保留",
+  requestDeleteConfirm: "提交申请",
+  withdrawDeleteBadge: "撤回申请",
+  withdrawDeleteTitle: "确认撤回删除申请吗？",
+  withdrawDeleteDesc: "撤回后，项目会恢复到普通状态，不再等待管理员确认。",
+  withdrawDeleteCancel: "继续保留",
+  withdrawDeleteConfirm: "确认撤回",
+  rejectDeleteBadge: "驳回申请",
+  rejectDeleteTitle: "确认驳回这个删除申请吗？",
+  rejectDeleteDesc: "驳回后，项目会恢复到普通状态，管理员红色待删标记也会一并移除。",
+  rejectDeleteCancel: "先保留",
+  rejectDeleteConfirm: "确认驳回",
+  confirmDeleteBadge: "删除确认",
+  confirmDeleteTitle: "确认删除这个项目吗？",
+  confirmDeleteDesc: "删除后将同时移除项目题目、分享链接、已完成/已中止访谈、分析快照等关联数据。若需保留历史数据，请先导出。",
+  confirmDeleteCancel: "先保留",
+  confirmDeleteConfirm: "确认删除",
+  activeSessionsCount: "进行中的访谈数",
+  deleteRequestedPendingNotice: "已提交删除申请，等待管理员确认；如需继续保留项目，可撤回申请。",
+  deleteRequestedAdminNoticePrefix: "该项目已提交删除申请，请确认是否最终删除，也可直接驳回申请。",
+  deleteRequestedBy: "申请人",
+  deleteRequestedAtLabel: "申请时间",
+  alreadyRequested: "该项目已提交删除申请，等待管理员确认。",
+  deleteBlocked: "当前还有进行中的访谈，请先结束或中止后再删除。",
+  deleteNetworkFailed: "网络异常，暂时无法完成删除操作。",
+  deleteActionFailed: "删除项目失败。",
+  withdrawDeleteSuccess: "删除申请已撤回。",
+  rejectDeleteSuccess: "删除申请已驳回。",
+  withdrawDeleteFailed: "撤回删除申请失败。",
+  rejectDeleteFailed: "驳回删除申请失败。",
+  directDeleteHint: "若需保留历史数据，请先导出后再继续。",
   modalBadge: "\u95ee\u9898\u7f16\u8f91",
   modalAddTitle: "\u65b0\u589e\u95ee\u9898",
   modalEditTitle: "\u7f16\u8f91\u95ee\u9898",
+  modalAddDesc: "\u5148\u5199\u95ee\u9898\u5185\u5bb9\uff0c\u518d\u8865\u5145\u7c7b\u578b\u3001AI \u63d0\u793a\u548c\u914d\u56fe\u3002",
+  modalEditDesc: "\u8c03\u6574\u95ee\u9898\u6587\u672c\u3001\u7c7b\u578b\u548c\u8f85\u52a9\u4fe1\u606f\uff0c\u4fdd\u6301\u8bbf\u8c08\u8282\u594f\u987a\u7565\u3002",
   questionText: "\u95ee\u9898\u6587\u672c",
   questionType: "\u95ee\u9898\u7c7b\u578b",
   open: "\u5f00\u653e\u9898",
@@ -181,7 +236,7 @@ const blankField = (): EditableField => ({
 const defaultState: ProjectEditorState = {
   name: "",
   objective: "",
-  background: "",
+  background: DEFAULT_INTERVIEW_BACKGROUND_PROMPT,
   interviewerPrompt: DEFAULT_INTERVIEWER_PROMPT,
   introText: text.intro,
   consentText: text.consent,
@@ -241,22 +296,57 @@ function splitQuestionLines(value: string) {
     .filter(Boolean);
 }
 
-export function ProjectForm({ initialValue, mode = "create", embedded = false }: ProjectFormProps) {
+export function ProjectForm({
+  initialValue,
+  mode = "create",
+  embedded = false,
+  isAdmin = false,
+  activeSessionCount = 0,
+  deleteRequestedAt = null,
+  deleteRequestedByName = null,
+}: ProjectFormProps) {
   const router = useRouter();
   const isEditMode = mode === "edit" && Boolean(initialValue?.id);
   const [form, setForm] = useState<ProjectEditorState>(initialValue ?? defaultState);
   const [pending, setPending] = useState(false);
+  const [deletingProject, setDeletingProject] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [questionModal, setQuestionModal] = useState<QuestionModalState | null>(null);
   const [fieldPendingDeleteIndex, setFieldPendingDeleteIndex] = useState<number | null>(null);
   const [questionPendingDeleteIndex, setQuestionPendingDeleteIndex] = useState<number | null>(null);
+  const [projectDeleteModal, setProjectDeleteModal] = useState<ProjectDeleteModalState>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showRespondentFields, setShowRespondentFields] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [activeSessionCountState, setActiveSessionCountState] = useState(activeSessionCount);
+  const [deleteRequestedAtState, setDeleteRequestedAtState] = useState<string | null>(deleteRequestedAt);
+  const [deleteRequestedByNameState, setDeleteRequestedByNameState] = useState<string | null>(deleteRequestedByName);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fieldPendingDelete = fieldPendingDeleteIndex == null ? null : form.respondentFields[fieldPendingDeleteIndex] ?? null;
   const questionPendingDelete = questionPendingDeleteIndex == null ? null : form.questions[questionPendingDeleteIndex] ?? null;
+  const deleteRequestPending = Boolean(deleteRequestedAtState);
+  const deleteRequestedAtText = deleteRequestedAtState ? formatDateTime(deleteRequestedAtState) : null;
+  const showWithdrawButton = isEditMode && !isAdmin && deleteRequestPending;
+  const showRejectButton = isEditMode && isAdmin && deleteRequestPending;
+  const projectDeleteButtonLabel = !isEditMode
+    ? null
+    : isAdmin
+      ? deleteRequestPending
+        ? text.confirmDeleteProject
+        : text.deleteProject
+      : deleteRequestPending
+        ? null
+        : text.requestDelete;
+
+  useEffect(() => {
+    setActiveSessionCountState(activeSessionCount);
+  }, [activeSessionCount]);
+
+  useEffect(() => {
+    setDeleteRequestedAtState(deleteRequestedAt);
+    setDeleteRequestedByNameState(deleteRequestedByName);
+  }, [deleteRequestedAt, deleteRequestedByName]);
 
   function updateField(index: number, patch: Partial<EditableField>) {
     setForm((current) => ({
@@ -489,6 +579,124 @@ ${presetPrompt}`,
     }
   }
 
+  function openProjectDeleteModal() {
+    if (!isEditMode) {
+      return;
+    }
+
+    setError(null);
+    setNotice(null);
+
+    if (activeSessionCountState > 0) {
+      setProjectDeleteModal("blocked");
+      return;
+    }
+
+    if (isAdmin) {
+      setProjectDeleteModal("confirm");
+      return;
+    }
+
+    if (deleteRequestPending) {
+      return;
+    }
+
+    setProjectDeleteModal("request");
+  }
+
+  async function handleProjectDelete() {
+    if (!isEditMode || !form.id) {
+      return;
+    }
+
+    setDeletingProject(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const response = await fetch(`/api/projects/${form.id}`, {
+        method: "DELETE",
+      });
+
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        pendingApproval?: boolean;
+        details?: { activeSessionCount?: number };
+      };
+
+      if (!response.ok) {
+        if (response.status === 409 && typeof data.details?.activeSessionCount === "number") {
+          setActiveSessionCountState(data.details.activeSessionCount);
+          setProjectDeleteModal("blocked");
+          setError(data.error ?? text.deleteBlocked);
+          return;
+        }
+
+        setProjectDeleteModal(null);
+        setError(data.error ?? text.deleteActionFailed);
+        return;
+      }
+
+      if (response.status === 202 || data.pendingApproval) {
+        setDeleteRequestedAtState(new Date().toISOString());
+        setProjectDeleteModal(null);
+        setNotice(text.deleteRequestedSuccess);
+        router.refresh();
+        return;
+      }
+
+      setProjectDeleteModal(null);
+      router.replace("/projects");
+      router.refresh();
+    } catch {
+      setError(text.deleteNetworkFailed);
+    } finally {
+      setDeletingProject(false);
+    }
+  }
+
+  async function handleDeleteRequestAction(action: "withdrawDeleteRequest" | "rejectDeleteRequest") {
+    if (!isEditMode || !form.id) {
+      return;
+    }
+
+    setDeletingProject(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const response = await fetch(`/api/projects/${form.id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ action }),
+      });
+
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+
+      if (!response.ok) {
+        setError(
+          data.error ??
+            (action === "withdrawDeleteRequest" ? text.withdrawDeleteFailed : text.rejectDeleteFailed),
+        );
+        return;
+      }
+
+      setDeleteRequestedAtState(null);
+      setDeleteRequestedByNameState(null);
+      setProjectDeleteModal(null);
+      setNotice(action === "withdrawDeleteRequest" ? text.withdrawDeleteSuccess : text.rejectDeleteSuccess);
+      router.refresh();
+    } catch {
+      setError(text.deleteNetworkFailed);
+    } finally {
+      setDeletingProject(false);
+    }
+  }
+
   return (
     <div className="page-section stack-gap project-create-flow">
       {!embedded ? (
@@ -506,6 +714,18 @@ ${presetPrompt}`,
 
       {error ? <p className="helper-text danger-text wrap-anywhere" role="alert">{error}</p> : null}
       {notice ? <p className="helper-text success-text wrap-anywhere" role="status">{notice}</p> : null}
+      {isEditMode && !isAdmin && deleteRequestPending ? (
+        <p className="helper-text success-text wrap-anywhere" role="status">
+          {text.deleteRequestedPendingNotice}
+        </p>
+      ) : null}
+      {isEditMode && isAdmin && deleteRequestPending ? (
+        <p className="helper-text danger-text wrap-anywhere" role="status">
+          {text.deleteRequestedAdminNoticePrefix}
+          {deleteRequestedByNameState ? ` ${text.deleteRequestedBy}：${deleteRequestedByNameState}` : ""}
+          {deleteRequestedAtText ? ` · ${text.deleteRequestedAtLabel}：${deleteRequestedAtText}` : ""}
+        </p>
+      ) : null}
 
       <section className="section-card stack-gap form-section-slim project-create-section">
         <div className="section-heading compact-heading">
@@ -575,8 +795,7 @@ ${presetPrompt}`,
               <label className="form-field full-span">
                 <span className="form-label">{text.interviewerPromptLabel}</span>
                 <textarea className="text-area compact" onChange={(event) => setForm((current) => ({ ...current, interviewerPrompt: event.target.value }))} value={form.interviewerPrompt} />
-                <span className="helper-text">{text.interviewerPromptDesc}</span>
-                <span className="helper-text">{text.interviewerPromptPresetsDesc}</span>
+                <span className="form-label">{text.interviewerPromptPresetsLabel}</span>
                 <div className="tag-row">
                   {INTERVIEWER_PROMPT_PRESETS.map((preset) => (
                     <button className="ghost-button quiet-button" key={preset.id} onClick={() => appendInterviewerPromptPreset(preset.prompt)} type="button">
@@ -730,14 +949,59 @@ ${presetPrompt}`,
 
       <div className="sticky-footer project-create-sticky-footer">
         <div className="editor-footer">
-          <Link className="ghost-button" href="/projects">
-            {text.cancel}
-          </Link>
           <div className="action-row wrap-row">
-            <button className="secondary-button" disabled={pending} onClick={() => saveProject("DRAFT")} type="button">
+            <Link className="ghost-button" href="/projects">
+              {text.cancel}
+            </Link>
+            {showWithdrawButton ? (
+              <button
+                className="ghost-button"
+                disabled={pending || deletingProject}
+                onClick={() => setProjectDeleteModal("withdraw")}
+                type="button"
+              >
+                <RotateCcw size={16} />
+                {deletingProject && projectDeleteModal === "withdraw" ? text.deleteSubmitting : text.withdrawDeleteRequest}
+              </button>
+            ) : null}
+            {showRejectButton ? (
+              <button
+                className="ghost-button"
+                disabled={pending || deletingProject}
+                onClick={() => setProjectDeleteModal("reject")}
+                type="button"
+              >
+                <RotateCcw size={16} />
+                {deletingProject && projectDeleteModal === "reject" ? text.deleteSubmitting : text.rejectDeleteRequest}
+              </button>
+            ) : null}
+            {projectDeleteButtonLabel ? (
+              <button
+                className="ghost-button danger-ghost"
+                disabled={pending || deletingProject}
+                onClick={openProjectDeleteModal}
+                type="button"
+              >
+                <Trash2 size={16} />
+                {deletingProject ? text.deleteSubmitting : projectDeleteButtonLabel}
+              </button>
+            ) : null}
+          </div>
+          <div className="action-row wrap-row">
+            <button
+              className="secondary-button"
+              disabled={pending || deletingProject}
+              onClick={() => saveProject("DRAFT")}
+              type="button"
+            >
               {pending ? text.saving : isEditMode ? text.saveDraft : text.createDraft}
             </button>
-            <button className="primary-button" disabled={pending} onClick={() => saveProject("PUBLISHED")} type="button">
+            <button
+              className="primary-button"
+              disabled={pending || deletingProject}
+              onClick={() => saveProject("PUBLISHED")}
+              type="button"
+            >
               {pending ? text.publishing : isEditMode ? text.publishProject : text.createAndPublish}
             </button>
           </div>
@@ -809,15 +1073,18 @@ ${presetPrompt}`,
       {questionModal ? (
         <ModalPortal>
           <div className="modal-backdrop" onClick={() => setQuestionModal(null)}>
-          <div className="modal-card wide-modal" onClick={(event) => event.stopPropagation()}>
-            <div className="section-heading compact-heading">
-              <div>
-                <span className="badge-chip">{text.modalBadge}</span>
+          <div className="modal-card wide-modal question-modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="section-heading compact-heading question-modal-head">
+              <div className="question-modal-head-copy">
+                <span className="badge-chip question-modal-badge">{text.modalBadge}</span>
                 <h2>{questionModal.index == null ? text.modalAddTitle : `${text.modalEditTitle} ${questionModal.index + 1}`}</h2>
+                <p className="helper-text question-modal-subtitle">
+                  {questionModal.index == null ? text.modalAddDesc : text.modalEditDesc}
+                </p>
               </div>
             </div>
 
-            <div className="stack-gap">
+            <div className="stack-gap question-modal-body">
               <label className="form-field">
                 <span className="form-label">{text.questionText}</span>
                 <textarea className="text-area" onChange={(event) => setQuestionModal((current) => (current ? { ...current, text: event.target.value } : current))} value={questionModal.text} />
@@ -846,7 +1113,7 @@ ${presetPrompt}`,
 
               <label className="form-field">
                 <span className="form-label">{text.questionImage}</span>
-                <div className="upload-row">
+                <div className="upload-row question-modal-upload-row">
                   <input className="text-input" onChange={(event) => setQuestionModal((current) => (current ? { ...current, imageUrl: event.target.value } : current))} placeholder={text.imagePlaceholder} value={questionModal.imageUrl} />
                   <button className="ghost-button" onClick={() => fileInputRef.current?.click()} type="button">
                     {uploadingImage ? <Upload size={16} /> : <ImagePlus size={16} />}
@@ -887,11 +1154,200 @@ ${presetPrompt}`,
               ) : null}
             </div>
 
-            <div className="editor-footer">
+            <div className="editor-footer question-modal-footer">
               <button className="ghost-button" onClick={() => setQuestionModal(null)} type="button">{text.cancel}</button>
               <button className="primary-button" onClick={saveQuestionModal} type="button">{text.saveQuestion}</button>
             </div>
           </div>
+          </div>
+        </ModalPortal>
+      ) : null}
+
+      {projectDeleteModal === "blocked" ? (
+        <ModalPortal>
+          <div className="modal-backdrop" onClick={() => setProjectDeleteModal(null)}>
+            <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
+              <div className="section-heading compact-heading">
+                <div>
+                  <span className="badge-chip">{text.blockedDeleteBadge}</span>
+                  <h2>{text.blockedDeleteTitle}</h2>
+                  <p>{text.deleteBlocked}</p>
+                </div>
+              </div>
+
+              <section className="mini-card stack-gap">
+                <strong>{text.activeSessionsCount}</strong>
+                <p className="helper-text">{activeSessionCountState}</p>
+              </section>
+
+              <div className="editor-footer confirm-delete-actions">
+                <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
+                  {text.blockedDeleteAcknowledge}
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      ) : null}
+
+      {projectDeleteModal === "request" ? (
+        <ModalPortal>
+          <div className="modal-backdrop" onClick={() => setProjectDeleteModal(null)}>
+            <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
+              <div className="section-heading compact-heading">
+                <div>
+                  <span className="badge-chip">{text.requestDeleteBadge}</span>
+                  <h2>{text.requestDeleteTitle}</h2>
+                  <p>{text.requestDeleteDesc}</p>
+                </div>
+              </div>
+
+              <section className="mini-card stack-gap">
+                <strong className="wrap-anywhere">{form.name.trim() || text.editTitle}</strong>
+                <p className="helper-text">{text.directDeleteHint}</p>
+              </section>
+
+              <div className="editor-footer confirm-delete-actions">
+                <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
+                  {text.requestDeleteCancel}
+                </button>
+                <button
+                  className="ghost-button danger-ghost"
+                  disabled={deletingProject}
+                  onClick={handleProjectDelete}
+                  type="button"
+                >
+                  <Trash2 size={16} />
+                  {deletingProject ? text.deleteSubmitting : text.requestDeleteConfirm}
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      ) : null}
+
+      {projectDeleteModal === "confirm" ? (
+        <ModalPortal>
+          <div className="modal-backdrop" onClick={() => setProjectDeleteModal(null)}>
+            <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
+              <div className="section-heading compact-heading">
+                <div>
+                  <span className="badge-chip">{text.confirmDeleteBadge}</span>
+                  <h2>{text.confirmDeleteTitle}</h2>
+                  <p>{text.confirmDeleteDesc}</p>
+                </div>
+              </div>
+
+              <section className="mini-card stack-gap">
+                <strong className="wrap-anywhere">{form.name.trim() || text.editTitle}</strong>
+                {deleteRequestPending ? (
+                  <>
+                    {deleteRequestedByNameState ? (
+                      <p className="helper-text wrap-anywhere">{`${text.deleteRequestedBy}：${deleteRequestedByNameState}`}</p>
+                    ) : null}
+                    {deleteRequestedAtText ? (
+                      <p className="helper-text wrap-anywhere">{`${text.deleteRequestedAtLabel}：${deleteRequestedAtText}`}</p>
+                    ) : null}
+                  </>
+                ) : (
+                  <p className="helper-text">{text.directDeleteHint}</p>
+                )}
+              </section>
+
+              <div className="editor-footer confirm-delete-actions">
+                <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
+                  {text.confirmDeleteCancel}
+                </button>
+                <button
+                  className="ghost-button danger-ghost"
+                  disabled={deletingProject}
+                  onClick={handleProjectDelete}
+                  type="button"
+                >
+                  <Trash2 size={16} />
+                  {deletingProject ? text.deleteSubmitting : text.confirmDeleteConfirm}
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      ) : null}
+
+      {projectDeleteModal === "withdraw" ? (
+        <ModalPortal>
+          <div className="modal-backdrop" onClick={() => setProjectDeleteModal(null)}>
+            <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
+              <div className="section-heading compact-heading">
+                <div>
+                  <span className="badge-chip">{text.withdrawDeleteBadge}</span>
+                  <h2>{text.withdrawDeleteTitle}</h2>
+                  <p>{text.withdrawDeleteDesc}</p>
+                </div>
+              </div>
+
+              <section className="mini-card stack-gap">
+                <strong className="wrap-anywhere">{form.name.trim() || text.editTitle}</strong>
+                {deleteRequestedAtText ? (
+                  <p className="helper-text wrap-anywhere">{`${text.deleteRequestedAtLabel}：${deleteRequestedAtText}`}</p>
+                ) : null}
+              </section>
+
+              <div className="editor-footer confirm-delete-actions">
+                <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
+                  {text.withdrawDeleteCancel}
+                </button>
+                <button
+                  className="ghost-button"
+                  disabled={deletingProject}
+                  onClick={() => void handleDeleteRequestAction("withdrawDeleteRequest")}
+                  type="button"
+                >
+                  <RotateCcw size={16} />
+                  {deletingProject ? text.deleteSubmitting : text.withdrawDeleteConfirm}
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      ) : null}
+
+      {projectDeleteModal === "reject" ? (
+        <ModalPortal>
+          <div className="modal-backdrop" onClick={() => setProjectDeleteModal(null)}>
+            <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
+              <div className="section-heading compact-heading">
+                <div>
+                  <span className="badge-chip">{text.rejectDeleteBadge}</span>
+                  <h2>{text.rejectDeleteTitle}</h2>
+                  <p>{text.rejectDeleteDesc}</p>
+                </div>
+              </div>
+
+              <section className="mini-card stack-gap">
+                <strong className="wrap-anywhere">{form.name.trim() || text.editTitle}</strong>
+                {deleteRequestedByNameState ? (
+                  <p className="helper-text wrap-anywhere">{`${text.deleteRequestedBy}：${deleteRequestedByNameState}`}</p>
+                ) : null}
+                {deleteRequestedAtText ? (
+                  <p className="helper-text wrap-anywhere">{`${text.deleteRequestedAtLabel}：${deleteRequestedAtText}`}</p>
+                ) : null}
+              </section>
+
+              <div className="editor-footer confirm-delete-actions">
+                <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
+                  {text.rejectDeleteCancel}
+                </button>
+                <button
+                  className="ghost-button"
+                  disabled={deletingProject}
+                  onClick={() => void handleDeleteRequestAction("rejectDeleteRequest")}
+                  type="button"
+                >
+                  <RotateCcw size={16} />
+                  {deletingProject ? text.deleteSubmitting : text.rejectDeleteConfirm}
+                </button>
+              </div>
+            </div>
           </div>
         </ModalPortal>
       ) : null}

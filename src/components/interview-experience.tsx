@@ -724,8 +724,16 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
     const rect = node.getBoundingClientRect();
     const centeredOffset = topInset + Math.max(0, (availableHeight - rect.height) / 2);
     const targetTop = window.scrollY + rect.top - centeredOffset;
+    const delta = targetTop - window.scrollY;
 
-    window.scrollTo({ top: Math.max(0, targetTop), behavior });
+    if (Math.abs(delta) < 12) {
+      return;
+    }
+
+    window.scrollTo({
+      top: Math.max(0, targetTop),
+      behavior: Math.abs(delta) < 72 && behavior === "smooth" ? "auto" : behavior,
+    });
   }, []);
 
   useEffect(() => {
@@ -828,6 +836,38 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
       window.clearInterval(timer);
     };
   }, [submitPending]);
+
+  useEffect(() => {
+    if (!session || !submitPending) {
+      return;
+    }
+
+    let frameA = 0;
+    let frameB = 0;
+    const timers = [
+      window.setTimeout(() => {
+        centerCurrentQuestion("smooth");
+      }, 180),
+      window.setTimeout(() => {
+        centerCurrentQuestion("auto");
+      }, 420),
+      window.setTimeout(() => {
+        centerCurrentQuestion("auto");
+      }, 720),
+    ];
+
+    frameA = window.requestAnimationFrame(() => {
+      frameB = window.requestAnimationFrame(() => {
+        centerCurrentQuestion("smooth");
+      });
+    });
+
+    return () => {
+      window.cancelAnimationFrame(frameA);
+      window.cancelAnimationFrame(frameB);
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [centerCurrentQuestion, session, submitPending]);
 
   async function startSession() {
     const missingRequired = project.respondentFields.filter((field) => field.required && !formValues[field.key]?.trim());
@@ -1201,13 +1241,13 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
     ? `\u6b63\u5728\u601d\u8003\u5e76\u751f\u6210\u4e0b\u4e00\u9898 \u00b7 \u5df2\u7b49\u5f85 ${submitElapsedSeconds} \u79d2`
     : "\u6b63\u5728\u601d\u8003\u5e76\u751f\u6210\u4e0b\u4e00\u9898";
   const voicePanelHint = recording
-    ? "???????????????????"
+    ? "正在实时转写，你说的内容会同步整理到草稿里。"
     : asrConnecting
-      ? "???????????..."
+      ? "正在连接语音识别..."
       : asrFinalizing
-        ? "????????????..."
+        ? "正在整理最后一段录音..."
         : audioSaving
-          ? "?????????????????????????"
+          ? "录音已结束，正在保存音频和转写结果..."
           : null;
 
   const floatingToolbar = session && toolbarMounted
@@ -1379,12 +1419,12 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
                       </span>
                     ))}
                   </h2>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "center" }}>
+                  <div className="question-stage-actions">
                     <button className="ghost-button" disabled={promptLoading || submitPending} onClick={() => void playPromptAudio()} type="button">
                       {promptLoading ? <LoaderCircle className="spin" size={16} /> : <RotateCcw size={16} />}
                       {promptLoading ? "生成播报中..." : "重播题目"}
                     </button>
-                    <span className="helper-text">
+                    <span className="helper-text question-stage-status">
                       {promptTtsEnabled
                         ? promptPlaying
                           ? "题目播报中"
@@ -1471,7 +1511,7 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
                   <div className="record-panel">
                     <div className="composer-row">
                       <textarea
-                        className="text-area"
+                        className="text-area interview-draft-textarea"
                         onChange={(event) => setDraft(event.target.value)}
                         placeholder={recording || asrConnecting ? "\u6b63\u5728\u5b9e\u65f6\u8f6c\u5199\uff0c\u4f60\u8bf4\u7684\u5185\u5bb9\u4f1a\u51fa\u73b0\u5728\u8fd9\u91cc..." : "\u8bf4\u8bdd\u5185\u5bb9\u4f1a\u5b9e\u65f6\u663e\u793a\u5728\u8fd9\u91cc\uff0c\u505c\u6b62\u540e\u4f60\u53ef\u4ee5\u7ee7\u7eed\u4fee\u6539\u3002"}
                         readOnly={recording || asrFinalizing}
@@ -1495,7 +1535,7 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
                         </button>
                       </div>
                     </div>
-                    {voicePanelHint ? <p className="helper-text">{voicePanelHint}</p> : null}
+                    {voicePanelHint ? <p className="helper-text voice-panel-hint">{voicePanelHint}</p> : null}
                     {audioSaveWarning ? <p className="helper-text danger-text wrap-anywhere" role="status">{audioSaveWarning}</p> : null}
                   </div>
                 ) : (

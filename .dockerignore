@@ -1,0 +1,14 @@
+.git
+.gitignore
+.next
+node_modules
+npm-debug.log*
+.env
+.env.*
+!.env.example
+prisma/dev.db
+public/uploads/audio
+public/uploads/questions
+tsconfig.tsbuildinfo
+tmp_utf8_test.txt
+*.bat

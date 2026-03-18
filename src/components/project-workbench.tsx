@@ -56,6 +56,9 @@ type ProjectWorkbenchProps = {
   projectId: string;
   projectName: string;
   createdByName: string;
+  deleteRequestedAt: string | null;
+  deleteRequestedByName: string | null;
+  isAdmin: boolean;
   updatedAt: string;
   status: "DRAFT" | "PUBLISHED";
   initialEditorState: ProjectEditorState;
@@ -155,6 +158,9 @@ export function ProjectWorkbench({
   projectId,
   projectName,
   createdByName,
+  deleteRequestedAt,
+  deleteRequestedByName,
+  isAdmin,
   updatedAt,
   status,
   initialEditorState,
@@ -211,6 +217,11 @@ export function ProjectWorkbench({
       return null;
     }
   }, [latestSnapshot]);
+
+  const activeSessionCount = useMemo(
+    () => sessions.filter((session) => session.status === "ACTIVE").length,
+    [sessions],
+  );
 
   const tabs: Array<{ id: WorkbenchView; label: string; note: string; count?: number }> = [
     { id: "SETUP", label: text.setupTab, note: text.setupIntro },
@@ -335,7 +346,15 @@ export function ProjectWorkbench({
 
       <div className="workbench-flow" role="tabpanel">
         {view === "SETUP" ? (
-          <ProjectForm embedded initialValue={initialEditorState} mode="edit" />
+          <ProjectForm
+            activeSessionCount={activeSessionCount}
+            deleteRequestedAt={deleteRequestedAt}
+            deleteRequestedByName={deleteRequestedByName}
+            embedded
+            initialValue={initialEditorState}
+            isAdmin={isAdmin}
+            mode="edit"
+          />
         ) : null}
 
         {view === "SESSIONS" ? (

@@ -12,6 +12,11 @@ import { average, safeJsonParse } from "@/lib/utils";
 export async function listProjects() {
   const projects = await prisma.project.findMany({
     include: {
+      deleteRequestedBy: {
+        select: {
+          name: true,
+        },
+      },
       questions: { orderBy: { order: "asc" } },
       respondentFields: { orderBy: { order: "asc" } },
       shareLinks: { orderBy: { createdAt: "desc" } },
@@ -31,6 +36,7 @@ export async function listProjects() {
       startedCount: project.sessions.length,
       completedCount: completed.length,
       latestSessionAt: latestSession?.startedAt ?? null,
+      activeSessionCount: project.sessions.filter((session) => session.status === SessionStatus.ACTIVE).length,
     };
   });
 }
@@ -40,6 +46,7 @@ export async function getProjectDetail(projectId: string) {
     where: { id: projectId },
     include: {
       createdBy: true,
+      deleteRequestedBy: true,
       questions: { orderBy: { order: "asc" } },
       respondentFields: { orderBy: { order: "asc" } },
       shareLinks: { orderBy: { createdAt: "desc" } },

@@ -30,8 +30,9 @@ const text = {
   startedAt: "\u5f00\u59cb\u4e8e",
   turns: "\u8f6e\u6b21",
   anonymous: "\u533f\u540d\u53d7\u8bbf\u8005",
-  respondentMeta: "\u57fa\u7840\u4fe1\u606f\uff1a",
-  respondentMetaEmpty: "\u672a\u586b\u5199",
+  respondentMetaTitle: "\u57fa\u7840\u4fe1\u606f",
+  respondentMetaEmpty: "\u672a\u586b\u5199\u57fa\u7840\u4fe1\u606f",
+  respondentMetaValueEmpty: "\u672a\u586b\u5199",
   noSummary: "\u6682\u65e0\u81ea\u52a8\u6458\u8981\u3002",
   empty: "\u5f53\u524d\u8fd8\u6ca1\u6709\u8bbf\u8c08\u8bb0\u5f55\uff0c\u8bf7\u5148\u751f\u6210\u5206\u4eab\u94fe\u63a5\u5e76\u9080\u8bf7\u53d7\u8bbf\u8005\u8fdb\u5165\u3002",
 };
@@ -82,61 +83,82 @@ export default async function ProjectAnalysisPage({ params }: AnalysisPageProps)
 
         <div className="stack-gap small-gap">
           {analysis.sessions.length ? (
-            analysis.sessions.map((session) => (
-              <article className="session-card" key={session.id}>
-                <div className="row-between wrap-row">
-                  <div>
-                    <div className="tag-row">
-                      <span className={`status-pill ${session.status === "COMPLETED" ? "success" : session.status === "ACTIVE" ? "warning" : "danger"}`}>
-                        {session.status === "COMPLETED" ? text.sessionCompleted : session.status === "ACTIVE" ? text.sessionActive : text.sessionAbandoned}
-                      </span>
-                      <span className="tiny-pill">{text.startedAt} {formatDateTime(session.startedAt)}</span>
-                      <span className="tiny-pill">{text.turns} {session.turns.length}</span>
+            analysis.sessions.map((session) => {
+              const respondentEntries = Object.entries(session.respondentMeta);
+
+              return (
+                <article className="session-card analysis-session-card" key={session.id}>
+                  <div className="row-between wrap-row analysis-session-head">
+                    <div>
+                      <div className="tag-row">
+                        <span className={`status-pill ${session.status === "COMPLETED" ? "success" : session.status === "ACTIVE" ? "warning" : "danger"}`}>
+                          {session.status === "COMPLETED" ? text.sessionCompleted : session.status === "ACTIVE" ? text.sessionActive : text.sessionAbandoned}
+                        </span>
+                        <span className="tiny-pill">{text.startedAt} {formatDateTime(session.startedAt)}</span>
+                        <span className="tiny-pill">{text.turns} {session.turns.length}</span>
+                      </div>
+                      <h3 className="analysis-session-title">{session.respondentName || text.anonymous}</h3>
                     </div>
-                    <h3 style={{ marginTop: 12 }}>{session.respondentName || text.anonymous}</h3>
-                    <p className="helper-text">{text.respondentMeta}{Object.keys(session.respondentMeta).length ? JSON.stringify(session.respondentMeta) : text.respondentMetaEmpty}</p>
                   </div>
-                </div>
 
-                {session.tags.length ? (
-                  <div className="tag-row" style={{ marginTop: 12 }}>
-                    {session.tags.map((tag) => <span className="tiny-pill" key={tag}>{tag}</span>)}
+                  <section className="analysis-session-block">
+                    <strong className="analysis-session-block-title">{text.respondentMetaTitle}</strong>
+                    {respondentEntries.length ? (
+                      <div className="analysis-session-respondent-grid">
+                        {respondentEntries.map(([key, value]) => (
+                          <div className="mini-card analysis-session-respondent-item" key={key}>
+                            <span>{key}</span>
+                            <strong>{value?.trim() || text.respondentMetaValueEmpty}</strong>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="mini-card analysis-session-respondent-empty">
+                        <p className="helper-text">{text.respondentMetaEmpty}</p>
+                      </div>
+                    )}
+                  </section>
+
+                  {session.tags.length ? (
+                    <div className="tag-row analysis-session-tags">
+                      {session.tags.map((tag) => <span className="tiny-pill" key={tag}>{tag}</span>)}
+                    </div>
+                  ) : null}
+
+                  <div className="mini-card analysis-session-summary-box">
+                    <p className="helper-text analysis-session-summary-copy">{session.summaryText || text.noSummary}</p>
                   </div>
-                ) : null}
 
-                <div className="mini-card" style={{ marginTop: 14 }}>
-                  <p className="helper-text">{session.summaryText || text.noSummary}</p>
-                </div>
-
-                {session.questionSummaries.length ? (
-                  <div className="summary-grid" style={{ marginTop: 14 }}>
-                    {session.questionSummaries.map((summary, index) => (
-                      <div className="history-card" key={`${session.id}-summary-${index}`}>
-                        <strong>{summary.question}</strong>
-                        <p className="helper-text" style={{ marginTop: 10 }}>{summary.summary}</p>
-                        <div className="tag-row" style={{ marginTop: 12 }}>
-                          {summary.tags.map((tag) => <span className="tiny-pill" key={tag}>{tag}</span>)}
+                  {session.questionSummaries.length ? (
+                    <div className="summary-grid analysis-session-summary-grid">
+                      {session.questionSummaries.map((summary, index) => (
+                        <div className="history-card analysis-session-summary" key={`${session.id}-summary-${index}`}>
+                          <strong>{summary.question}</strong>
+                          <p className="helper-text analysis-session-summary-copy">{summary.summary}</p>
+                          <div className="tag-row analysis-session-tags">
+                            {summary.tags.map((tag) => <span className="tiny-pill" key={tag}>{tag}</span>)}
+                          </div>
                         </div>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="stack-gap small-gap analysis-session-turns">
+                    {session.turns.map((turn) => (
+                      <div className="history-card analysis-session-turn" key={turn.id}>
+                        <div className="row-between wrap-row analysis-session-turn-head">
+                          <strong>{promptTypeLabel[turn.promptType]}</strong>
+                          <span className="helper-text">{formatDateTime(turn.createdAt)}</span>
+                        </div>
+                        <p className="analysis-session-turn-prompt">{turn.askedPrompt}</p>
+                        <p className="helper-text analysis-session-turn-answer">{turn.answerText}</p>
+                        {turn.audioAsset?.filePath ? <audio className="analysis-session-turn-audio" controls src={turn.audioAsset.filePath} /> : null}
                       </div>
                     ))}
                   </div>
-                ) : null}
-
-                <div className="stack-gap small-gap" style={{ marginTop: 14 }}>
-                  {session.turns.map((turn) => (
-                    <div className="history-card" key={turn.id}>
-                      <div className="row-between wrap-row">
-                        <strong>{promptTypeLabel[turn.promptType]}</strong>
-                        <span className="helper-text">{formatDateTime(turn.createdAt)}</span>
-                      </div>
-                      <p style={{ marginTop: 10, fontWeight: 600 }}>{turn.askedPrompt}</p>
-                      <p className="helper-text" style={{ marginTop: 10 }}>{turn.answerText}</p>
-                      {turn.audioAsset?.filePath ? <audio controls src={turn.audioAsset.filePath} style={{ marginTop: 12, width: "100%" }} /> : null}
-                    </div>
-                  ))}
-                </div>
-              </article>
-            ))
+                </article>
+              );
+            })
           ) : (
             <div className="empty-state-panel">{text.empty}</div>
           )}

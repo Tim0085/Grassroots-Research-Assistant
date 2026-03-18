@@ -1,3 +1,4 @@
+import { UserRole } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { jsonError, jsonOk } from "@/lib/http";
@@ -66,6 +67,12 @@ export async function GET(_: NextRequest, { params }: ProjectRouteProps) {
   const project = await prisma.project.findUnique({
     where: { id },
     include: {
+      deleteRequestedBy: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
       questions: { orderBy: { order: "asc" } },
       respondentFields: { orderBy: { order: "asc" } },
       shareLinks: { orderBy: { createdAt: "desc" } },
@@ -136,5 +143,124 @@ export async function PUT(request: NextRequest, { params }: ProjectRouteProps) {
     return jsonOk({ project });
   } catch {
     return jsonError("更新项目失败", 500);
+  }
+}
+
+export async function PATCH(request: NextRequest, { params }: ProjectRouteProps) {
+  try {
+    const user = await requireUser();
+    const { id } = await params;
+    const body = (await request.json().catch(() => ({}))) as { action?: string };
+
+    const existing = await prisma.project.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        deleteRequestedAt: true,
+        deleteRequestedById: true,
+      },
+    });
+
+    if (!existing) {
+      return jsonError("项目不存在", 404);
+    }
+
+    if (!existing.deleteRequestedAt) {
+      return jsonError("当前没有待处理的删除申请。", 409);
+    }
+
+    if (body.action === "rejectDeleteRequest") {
+      if (user.role !== UserRole.ADMIN) {
+        return jsonError("只有管理员可以驳回删除申请。", 403);
+      }
+
+      await prisma.project.update({
+        where: { id },
+        data: {
+          deleteRequestedAt: null,
+          deleteRequestedById: null,
+        },
+      });
+
+      return jsonOk({ ok: true, action: "rejectDeleteRequest" });
+    }
+
+    if (body.action === "withdrawDeleteRequest") {
+      if (user.role === UserRole.ADMIN) {
+        return jsonError("管理员请使用驳回操作处理删除申请。", 403);
+      }
+
+      if (existing.deleteRequestedById !== user.id) {
+        return jsonError("只有申请人本人可以撤回删除申请。", 403);
+      }
+
+      await prisma.project.update({
+        where: { id },
+        data: {
+          deleteRequestedAt: null,
+          deleteRequestedById: null,
+        },
+      });
+
+      return jsonOk({ ok: true, action: "withdrawDeleteRequest" });
+    }
+
+    return jsonError("不支持的操作。", 400);
+  } catch {
+    return jsonError("更新删除申请状态失败", 500);
+  }
+}
+
+export async function DELETE(_: NextRequest, { params }: ProjectRouteProps) {
+  try {
+    const user = await requireUser();
+    const { id } = await params;
+
+    const existing = await prisma.project.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        deleteRequestedAt: true,
+      },
+    });
+
+    if (!existing) {
+      return jsonError("项目不存在", 404);
+    }
+
+    const activeSessionCount = await prisma.interviewSession.count({
+      where: {
+        projectId: id,
+        status: "ACTIVE",
+      },
+    });
+
+    if (activeSessionCount > 0) {
+      return jsonError("当前还有进行中的访谈，请先结束或中止后再删除。", 409, { activeSessionCount });
+    }
+
+    if (user.role === UserRole.ADMIN) {
+      await prisma.project.delete({
+        where: { id },
+      });
+
+      return jsonOk({ ok: true });
+    }
+
+    if (existing.deleteRequestedAt) {
+      return jsonError("该项目已提交删除申请，等待管理员确认。", 409);
+    }
+
+    await prisma.project.update({
+      where: { id },
+      data: {
+        deleteRequestedAt: new Date(),
+        deleteRequestedById: user.id,
+      },
+    });
+
+    return jsonOk({ ok: true, pendingApproval: true }, 202);
+  } catch {
+    return jsonError("删除项目失败", 500);
   }
 }

@@ -1,14 +1,16 @@
 import { notFound } from "next/navigation";
 import { ProjectWorkbench } from "@/components/project-workbench";
+import { isAdmin, requireUser } from "@/lib/auth";
 import { getProjectDetail } from "@/lib/project-data";
 import { safeJsonParse } from "@/lib/utils";
-import { DEFAULT_INTERVIEWER_PROMPT } from "@/lib/interviewer-prompt";
+import { DEFAULT_INTERVIEWER_PROMPT, DEFAULT_INTERVIEW_BACKGROUND_PROMPT } from "@/lib/interviewer-prompt";
 
 type ProjectDetailPageProps = {
   params: Promise<{ id: string }>;
 };
 
 export default async function ProjectDetailPage({ params }: ProjectDetailPageProps) {
+  const user = await requireUser();
   const { id } = await params;
   const project = await getProjectDetail(id);
 
@@ -19,11 +21,13 @@ export default async function ProjectDetailPage({ params }: ProjectDetailPagePro
   return (
     <ProjectWorkbench
       createdByName={project.createdBy.name}
+      deleteRequestedAt={project.deleteRequestedAt?.toISOString() ?? null}
+      deleteRequestedByName={project.deleteRequestedBy?.name ?? null}
       initialEditorState={{
         id: project.id,
         name: project.name,
         objective: project.objective,
-        background: project.background,
+        background: project.background || DEFAULT_INTERVIEW_BACKGROUND_PROMPT,
         interviewerPrompt: project.interviewerPrompt || DEFAULT_INTERVIEWER_PROMPT,
         introText: project.introText,
         consentText: project.consentText,
@@ -54,6 +58,7 @@ export default async function ProjectDetailPage({ params }: ProjectDetailPagePro
         metricsJson: project.analysisSnapshots[0].metricsJson,
       } : null}
       projectId={project.id}
+      isAdmin={isAdmin(user)}
       projectName={project.name}
       sessions={project.sessions.map((session) => ({
         id: session.id,
