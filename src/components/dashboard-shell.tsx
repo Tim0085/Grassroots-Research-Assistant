@@ -1,36 +1,39 @@
 import Link from "next/link";
 import { type User } from "@prisma/client";
 import { isAdmin } from "@/lib/auth";
+import { type WorkspaceContext } from "@/lib/workspaces";
 import { LogoutButton } from "@/components/logout-button";
 import { ThemeTogglePill } from "@/components/theme-toggle-pill";
 
 type DashboardShellProps = {
   user: User;
+  workspaceContext: WorkspaceContext;
   children: React.ReactNode;
 };
 
 const text = {
   brandMark: "AI",
-  brandTitle: "\u6167\u8fbe",
-  brandSubtitle: "\u667a\u6167\u8c03\u7814\uff0c\u968f\u65f6\u53ef\u8fbe",
-  projects: "\u9879\u76ee\u5de5\u4f5c\u53f0",
-  create: "\u521b\u5efa\u8bbf\u8c08",
-  users: "\u7528\u6237\u7ba1\u7406",
-  integrations: "API \u914d\u7f6e",
-  system: "\u7cfb\u7edf\u4fe1\u606f",
-  admin: "\u7ba1\u7406\u5458",
-  member: "\u6210\u5458",
+  brandTitle: "慧达",
+  brandSubtitle: "智慧调研，随时可达",
+  projects: "项目工作台",
+  create: "创建访谈",
+  members: "成员管理",
+  users: "用户管理",
+  workspaces: "工作空间",
+  integrations: "API 配置",
+  system: "系统信息",
 };
 
-export function DashboardShell({ user, children }: DashboardShellProps) {
+export function DashboardShell({ user, workspaceContext, children }: DashboardShellProps) {
   const admin = isAdmin(user);
+  const showMembersLink = admin || workspaceContext.canManageMembers;
 
   return (
     <div className="dashboard-shell app-shell">
       <div className="ambient-grid" />
       <header className="dashboard-nav">
         <div className="nav-left">
-          <Link className="brand-block" href="/projects">
+          <Link className="brand-block" href="/projects" title={text.brandSubtitle}>
             <span className="brand-mark">{text.brandMark}</span>
             <span className="brand-copy">
               <strong className="brand-title">{text.brandTitle}</strong>
@@ -39,15 +42,23 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
           </Link>
         </div>
 
-        <nav className="nav-links">
+        <nav aria-label="主导航" className="nav-links">
           <Link className="nav-link" href="/projects">
             {text.projects}
           </Link>
           <Link className="nav-link" href="/projects/new">
             {text.create}
           </Link>
+          {showMembersLink ? (
+            <Link className="nav-link" href="/workspace/members">
+              {text.members}
+            </Link>
+          ) : null}
           {admin ? (
             <>
+              <Link className="nav-link" href="/admin/workspaces">
+                {text.workspaces}
+              </Link>
               <Link className="nav-link" href="/admin/users">
                 {text.users}
               </Link>
@@ -62,7 +73,7 @@ export function DashboardShell({ user, children }: DashboardShellProps) {
         </nav>
 
         <div className="nav-right">
-          <ThemeTogglePill name={user.name} roleLabel={admin ? text.admin : text.member} />
+          <ThemeTogglePill name={user.name} roleLabel={workspaceContext.currentRoleLabel} />
           <LogoutButton />
         </div>
       </header>

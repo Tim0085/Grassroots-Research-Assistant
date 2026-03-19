@@ -4,6 +4,7 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { ensureWorkspaceBootstrap } from "@/lib/workspaces";
 
 const AUTH_COOKIE = "ai_interview_auth";
 
@@ -74,6 +75,7 @@ export async function getCurrentUser(): Promise<User | null> {
       return null;
     }
 
+    await ensureWorkspaceBootstrap();
     return user;
   } catch {
     return null;

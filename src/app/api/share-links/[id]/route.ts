@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { jsonError, jsonOk } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { shareLinkUpdateSchema } from "@/lib/validators";
+import { getShareLinkAccessWhere } from "@/lib/workspaces";
 
 type ShareLinkRouteProps = {
   params: Promise<{ id: string }>;
@@ -10,13 +11,27 @@ type ShareLinkRouteProps = {
 
 export async function PATCH(request: NextRequest, { params }: ShareLinkRouteProps) {
   try {
-    await requireUser();
+    const user = await requireUser();
     const { id } = await params;
     const body = await request.json();
     const parsed = shareLinkUpdateSchema.safeParse(body);
 
     if (!parsed.success) {
       return jsonError(parsed.error.issues[0]?.message ?? "参数有误");
+    }
+
+    const existing = await prisma.shareLink.findFirst({
+      where: {
+        id,
+        ...getShareLinkAccessWhere(user),
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    if (!existing) {
+      return jsonError("分享链接不存在", 404);
     }
 
     const shareLink = await prisma.shareLink.update({
@@ -48,10 +63,13 @@ export async function PATCH(request: NextRequest, { params }: ShareLinkRouteProp
 
 export async function DELETE(_: NextRequest, { params }: ShareLinkRouteProps) {
   try {
-    await requireUser();
+    const user = await requireUser();
     const { id } = await params;
-    const shareLink = await prisma.shareLink.findUnique({
-      where: { id },
+    const shareLink = await prisma.shareLink.findFirst({
+      where: {
+        id,
+        ...getShareLinkAccessWhere(user),
+      },
       include: { sessions: true },
     });
 
@@ -64,7 +82,7 @@ export async function DELETE(_: NextRequest, { params }: ShareLinkRouteProps) {
     }
 
     if (shareLink.sessions.length > 0) {
-      return jsonError("该链接下已有访谈记录，不能永久删除", 400);
+      return jsonError("该链接下已有访谈记录，不能永久删除。", 400);
     }
 
     await prisma.shareLink.delete({ where: { id } });

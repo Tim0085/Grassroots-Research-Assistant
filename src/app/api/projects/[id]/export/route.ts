@@ -1,9 +1,10 @@
-﻿import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { requireUser } from "@/lib/auth";
 import { jsonError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { safeJsonParse } from "@/lib/utils";
+import { getProjectAccessWhere } from "@/lib/workspaces";
 
 type ExportRouteProps = {
   params: Promise<{ id: string }>;
@@ -11,12 +12,15 @@ type ExportRouteProps = {
 
 export async function GET(request: NextRequest, { params }: ExportRouteProps) {
   try {
-    await requireUser();
+    const user = await requireUser();
     const { id } = await params;
     const format = request.nextUrl.searchParams.get("format") ?? "xlsx";
 
-    const project = await prisma.project.findUnique({
-      where: { id },
+    const project = await prisma.project.findFirst({
+      where: {
+        id,
+        ...getProjectAccessWhere(user),
+      },
       include: {
         sessions: {
           include: {

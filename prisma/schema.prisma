@@ -12,6 +12,11 @@ enum UserRole {
   MEMBER
 }
 
+enum WorkspaceMemberRole {
+  LEAD
+  MEMBER
+}
+
 enum ProjectStatus {
   DRAFT
   PUBLISHED
@@ -48,21 +53,47 @@ enum IntegrationProvider {
 }
 
 model User {
-  id             String              @id @default(cuid())
-  name           String
-  email          String              @unique
-  passwordHash   String
-  role           UserRole            @default(MEMBER)
-  isDisabled     Boolean             @default(false)
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  projectsOwned  Project[]           @relation("ProjectCreator")
-  deleteRequestedProjects Project[]  @relation("ProjectDeleteRequester")
-  updatedConfigs IntegrationConfig[] @relation("IntegrationConfigUpdater")
+  id                      String                @id @default(cuid())
+  name                    String
+  email                   String                @unique
+  passwordHash            String
+  role                    UserRole              @default(MEMBER)
+  isDisabled              Boolean               @default(false)
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  projectsOwned           Project[]             @relation("ProjectCreator")
+  deleteRequestedProjects Project[]             @relation("ProjectDeleteRequester")
+  workspaceMemberships    WorkspaceMembership[]
+  updatedConfigs          IntegrationConfig[]   @relation("IntegrationConfigUpdater")
+}
+
+model Workspace {
+  id          String                @id @default(cuid())
+  name        String
+  archivedAt  DateTime?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  memberships WorkspaceMembership[]
+  projects    Project[]
+}
+
+model WorkspaceMembership {
+  id          String              @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        WorkspaceMemberRole @default(MEMBER)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId, workspaceId])
 }
 
 model Project {
   id                      String             @id @default(cuid())
+  workspaceId             String             @default("default-workspace")
   name                    String
   objective               String
   background              String
@@ -74,6 +105,7 @@ model Project {
   status                  ProjectStatus      @default(DRAFT)
   maxFollowUpsPerQuestion Int                @default(1)
   createdById             String
+  workspace               Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   createdBy               User               @relation("ProjectCreator", fields: [createdById], references: [id])
   deleteRequestedAt       DateTime?
   deleteRequestedById     String?

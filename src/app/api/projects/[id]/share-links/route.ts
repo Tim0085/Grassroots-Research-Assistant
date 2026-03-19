@@ -1,10 +1,11 @@
-﻿import { NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { nanoid } from "nanoid";
 import { ProjectStatus } from "@prisma/client";
 import { requireUser } from "@/lib/auth";
 import { jsonError, jsonOk } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { shareLinkCreateSchema } from "@/lib/validators";
+import { getProjectAccessWhere } from "@/lib/workspaces";
 
 type ShareLinksRouteProps = {
   params: Promise<{ id: string }>;
@@ -12,7 +13,7 @@ type ShareLinksRouteProps = {
 
 export async function POST(request: NextRequest, { params }: ShareLinksRouteProps) {
   try {
-    await requireUser();
+    const user = await requireUser();
     const { id } = await params;
     const body = await request.json();
     const parsed = shareLinkCreateSchema.safeParse(body);
@@ -21,7 +22,13 @@ export async function POST(request: NextRequest, { params }: ShareLinksRouteProp
       return jsonError(parsed.error.issues[0]?.message ?? "参数有误");
     }
 
-    const project = await prisma.project.findUnique({ where: { id } });
+    const project = await prisma.project.findFirst({
+      where: {
+        id,
+        ...getProjectAccessWhere(user),
+      },
+    });
+
     if (!project) {
       return jsonError("项目不存在", 404);
     }
@@ -40,17 +47,20 @@ export async function POST(request: NextRequest, { params }: ShareLinksRouteProp
       include: { sessions: true },
     });
 
-    return jsonOk({
-      shareLink: {
-        id: shareLink.id,
-        code: shareLink.code,
-        label: shareLink.label,
-        isActive: shareLink.isActive,
-        expiresAt: shareLink.expiresAt ? shareLink.expiresAt.toISOString().slice(0, 16) : null,
-        maxSessions: shareLink.maxSessions,
-        sessionsCount: shareLink.sessions.length,
+    return jsonOk(
+      {
+        shareLink: {
+          id: shareLink.id,
+          code: shareLink.code,
+          label: shareLink.label,
+          isActive: shareLink.isActive,
+          expiresAt: shareLink.expiresAt ? shareLink.expiresAt.toISOString().slice(0, 16) : null,
+          maxSessions: shareLink.maxSessions,
+          sessionsCount: shareLink.sessions.length,
+        },
       },
-    }, 201);
+      201,
+    );
   } catch {
     return jsonError("创建分享链接失败", 500);
   }

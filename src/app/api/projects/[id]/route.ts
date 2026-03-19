@@ -5,6 +5,7 @@ import { jsonError, jsonOk } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { normalizeKey } from "@/lib/utils";
 import { projectPayloadSchema } from "@/lib/validators";
+import { getProjectAccessWhere } from "@/lib/workspaces";
 
 function prepareFields(
   respondentFields: Array<{
@@ -61,12 +62,22 @@ type ProjectRouteProps = {
 };
 
 export async function GET(_: NextRequest, { params }: ProjectRouteProps) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await params;
 
-  const project = await prisma.project.findUnique({
-    where: { id },
+  const project = await prisma.project.findFirst({
+    where: {
+      id,
+      ...getProjectAccessWhere(user),
+    },
     include: {
+      workspace: {
+        select: {
+          id: true,
+          name: true,
+          archivedAt: true,
+        },
+      },
       deleteRequestedBy: {
         select: {
           id: true,
@@ -101,7 +112,7 @@ export async function GET(_: NextRequest, { params }: ProjectRouteProps) {
 
 export async function PUT(request: NextRequest, { params }: ProjectRouteProps) {
   try {
-    await requireUser();
+    const user = await requireUser();
     const { id } = await params;
     const body = await request.json();
     const parsed = projectPayloadSchema.safeParse(body);
@@ -110,7 +121,16 @@ export async function PUT(request: NextRequest, { params }: ProjectRouteProps) {
       return jsonError(parsed.error.issues[0]?.message ?? "参数有误");
     }
 
-    const existing = await prisma.project.findUnique({ where: { id } });
+    const existing = await prisma.project.findFirst({
+      where: {
+        id,
+        ...getProjectAccessWhere(user),
+      },
+      select: {
+        id: true,
+      },
+    });
+
     if (!existing) {
       return jsonError("项目不存在", 404);
     }
@@ -152,8 +172,11 @@ export async function PATCH(request: NextRequest, { params }: ProjectRouteProps)
     const { id } = await params;
     const body = (await request.json().catch(() => ({}))) as { action?: string };
 
-    const existing = await prisma.project.findUnique({
-      where: { id },
+    const existing = await prisma.project.findFirst({
+      where: {
+        id,
+        ...getProjectAccessWhere(user),
+      },
       select: {
         id: true,
         deleteRequestedAt: true,
@@ -216,8 +239,11 @@ export async function DELETE(_: NextRequest, { params }: ProjectRouteProps) {
     const user = await requireUser();
     const { id } = await params;
 
-    const existing = await prisma.project.findUnique({
-      where: { id },
+    const existing = await prisma.project.findFirst({
+      where: {
+        id,
+        ...getProjectAccessWhere(user),
+      },
       select: {
         id: true,
         deleteRequestedAt: true,

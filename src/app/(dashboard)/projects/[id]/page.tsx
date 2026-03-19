@@ -1,9 +1,9 @@
 import { notFound } from "next/navigation";
 import { ProjectWorkbench } from "@/components/project-workbench";
 import { isAdmin, requireUser } from "@/lib/auth";
+import { DEFAULT_INTERVIEWER_PROMPT, DEFAULT_INTERVIEW_BACKGROUND_PROMPT } from "@/lib/interviewer-prompt";
 import { getProjectDetail } from "@/lib/project-data";
 import { safeJsonParse } from "@/lib/utils";
-import { DEFAULT_INTERVIEWER_PROMPT, DEFAULT_INTERVIEW_BACKGROUND_PROMPT } from "@/lib/interviewer-prompt";
 
 type ProjectDetailPageProps = {
   params: Promise<{ id: string }>;
@@ -12,7 +12,7 @@ type ProjectDetailPageProps = {
 export default async function ProjectDetailPage({ params }: ProjectDetailPageProps) {
   const user = await requireUser();
   const { id } = await params;
-  const project = await getProjectDetail(id);
+  const project = await getProjectDetail(user, id);
 
   if (!project) {
     notFound();
@@ -25,6 +25,7 @@ export default async function ProjectDetailPage({ params }: ProjectDetailPagePro
       deleteRequestedByName={project.deleteRequestedBy?.name ?? null}
       initialEditorState={{
         id: project.id,
+        workspaceId: project.workspaceId,
         name: project.name,
         objective: project.objective,
         background: project.background || DEFAULT_INTERVIEW_BACKGROUND_PROMPT,
@@ -52,13 +53,17 @@ export default async function ProjectDetailPage({ params }: ProjectDetailPagePro
           optionsText: safeJsonParse<string[]>(field.optionsJson, []).join("\n"),
         })),
       }}
-      latestSnapshot={project.analysisSnapshots[0] ? {
-        id: project.analysisSnapshots[0].id,
-        createdAt: project.analysisSnapshots[0].createdAt.toISOString(),
-        metricsJson: project.analysisSnapshots[0].metricsJson,
-      } : null}
-      projectId={project.id}
       isAdmin={isAdmin(user)}
+      latestSnapshot={
+        project.analysisSnapshots[0]
+          ? {
+              id: project.analysisSnapshots[0].id,
+              createdAt: project.analysisSnapshots[0].createdAt.toISOString(),
+              metricsJson: project.analysisSnapshots[0].metricsJson,
+            }
+          : null
+      }
+      projectId={project.id}
       projectName={project.name}
       sessions={project.sessions.map((session) => ({
         id: session.id,
@@ -90,6 +95,7 @@ export default async function ProjectDetailPage({ params }: ProjectDetailPagePro
       }))}
       status={project.status}
       updatedAt={project.updatedAt.toISOString()}
+      workspaceName={project.workspace.name}
     />
   );
 }

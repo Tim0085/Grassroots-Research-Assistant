@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RecomputeAnalysisButton } from "@/components/recompute-analysis-button";
+import { requireUser } from "@/lib/auth";
 import { getAnalysisData, promptTypeLabel } from "@/lib/project-data";
 import { formatDateTime } from "@/lib/utils";
 
@@ -9,37 +10,38 @@ type AnalysisPageProps = {
 };
 
 const text = {
-  badge: "\u5206\u6790\u770b\u677f",
-  subtitle: "\u67e5\u770b\u9879\u76ee\u7edf\u8ba1\u3001\u4f1a\u8bdd\u6458\u8981\u3001\u4ee3\u8868\u6027\u5f15\u8ff0\u4e0e\u5bfc\u51fa\u64cd\u4f5c\u3002",
-  exportCsv: "\u5bfc\u51fa CSV",
-  exportExcel: "\u5bfc\u51fa Excel",
-  started: "\u5f00\u59cb\u6570",
-  completed: "\u5b8c\u6210\u6570",
-  rate: "\u5b8c\u6210\u7387",
-  avgMinutes: "\u5e73\u5747\u65f6\u957f",
-  avgTurns: "\u5e73\u5747\u8f6e\u6b21",
-  latest: "\u6700\u8fd1\u5feb\u7167",
-  none: "\u6682\u65e0",
-  recordsBadge: "\u8bbf\u8c08\u8bb0\u5f55",
-  recordsTitle: "\u4f1a\u8bdd\u8bb0\u5f55",
-  recordsDesc: "\u5305\u542b\u57fa\u7840\u4fe1\u606f\u3001\u6458\u8981\u3001\u6807\u7b7e\u548c\u9010\u8f6e\u8f6c\u5199\u8bb0\u5f55\u3002",
-  manageShare: "\u7ba1\u7406\u5206\u4eab\u94fe\u63a5",
-  sessionCompleted: "\u5df2\u5b8c\u6210",
-  sessionActive: "\u8fdb\u884c\u4e2d",
-  sessionAbandoned: "\u5df2\u653e\u5f03",
-  startedAt: "\u5f00\u59cb\u4e8e",
-  turns: "\u8f6e\u6b21",
-  anonymous: "\u533f\u540d\u53d7\u8bbf\u8005",
-  respondentMetaTitle: "\u57fa\u7840\u4fe1\u606f",
-  respondentMetaEmpty: "\u672a\u586b\u5199\u57fa\u7840\u4fe1\u606f",
-  respondentMetaValueEmpty: "\u672a\u586b\u5199",
-  noSummary: "\u6682\u65e0\u81ea\u52a8\u6458\u8981\u3002",
-  empty: "\u5f53\u524d\u8fd8\u6ca1\u6709\u8bbf\u8c08\u8bb0\u5f55\uff0c\u8bf7\u5148\u751f\u6210\u5206\u4eab\u94fe\u63a5\u5e76\u9080\u8bf7\u53d7\u8bbf\u8005\u8fdb\u5165\u3002",
+  badge: "分析看板",
+  subtitle: "查看项目统计、会话摘要、代表性引述与导出操作。",
+  exportCsv: "导出 CSV",
+  exportExcel: "导出 Excel",
+  started: "开始数",
+  completed: "完成数",
+  rate: "完成率",
+  avgMinutes: "平均时长",
+  avgTurns: "平均轮次",
+  latest: "最近快照",
+  none: "暂无",
+  recordsBadge: "访谈记录",
+  recordsTitle: "会话记录",
+  recordsDesc: "包含基础信息、摘要、标签和逐轮转写记录。",
+  manageShare: "管理分享链接",
+  sessionCompleted: "已完成",
+  sessionActive: "进行中",
+  sessionAbandoned: "已放弃",
+  startedAt: "开始于",
+  turns: "轮次",
+  anonymous: "匿名受访者",
+  respondentMetaTitle: "基础信息",
+  respondentMetaEmpty: "未填写基础信息",
+  respondentMetaValueEmpty: "未填写",
+  noSummary: "暂无自动摘要。",
+  empty: "当前还没有访谈记录，请先生成分享链接并邀请受访者进入。",
 };
 
 export default async function ProjectAnalysisPage({ params }: AnalysisPageProps) {
+  const user = await requireUser();
   const { id } = await params;
-  const analysis = await getAnalysisData(id);
+  const analysis = await getAnalysisData(user, id);
 
   if (!analysis) {
     notFound();
@@ -55,20 +57,42 @@ export default async function ProjectAnalysisPage({ params }: AnalysisPageProps)
             <p>{text.subtitle}</p>
           </div>
           <div className="hero-actions wrap-row">
-            <a className="ghost-button action-ghost-button" href={`/api/projects/${analysis.project.id}/export?format=csv`}>{text.exportCsv}</a>
-            <a className="ghost-button action-ghost-button" href={`/api/projects/${analysis.project.id}/export?format=xlsx`}>{text.exportExcel}</a>
+            <a className="ghost-button action-ghost-button" href={`/api/projects/${analysis.project.id}/export?format=csv`}>
+              {text.exportCsv}
+            </a>
+            <a className="ghost-button action-ghost-button" href={`/api/projects/${analysis.project.id}/export?format=xlsx`}>
+              {text.exportExcel}
+            </a>
             <RecomputeAnalysisButton projectId={analysis.project.id} />
           </div>
         </div>
       </section>
 
       <section className="metric-grid metrics-grid-compact">
-        <article className="stat-card metrics-stat-card"><span className="stat-label">{text.started}</span><strong>{analysis.metrics.startedCount}</strong></article>
-        <article className="stat-card metrics-stat-card"><span className="stat-label">{text.completed}</span><strong>{analysis.metrics.completedCount}</strong></article>
-        <article className="stat-card metrics-stat-card"><span className="stat-label">{text.rate}</span><strong>{analysis.metrics.completionRate}%</strong></article>
-        <article className="stat-card metrics-stat-card"><span className="stat-label">{text.avgMinutes}</span><strong>{analysis.metrics.averageMinutes}分钟</strong></article>
-        <article className="stat-card metrics-stat-card"><span className="stat-label">{text.avgTurns}</span><strong>{analysis.metrics.averageTurns}</strong></article>
-        <article className="stat-card metrics-stat-card"><span className="stat-label">{text.latest}</span><strong>{analysis.latestSnapshot ? formatDateTime(analysis.latestSnapshot.createdAt) : text.none}</strong></article>
+        <article className="stat-card metrics-stat-card">
+          <span className="stat-label">{text.started}</span>
+          <strong>{analysis.metrics.startedCount}</strong>
+        </article>
+        <article className="stat-card metrics-stat-card">
+          <span className="stat-label">{text.completed}</span>
+          <strong>{analysis.metrics.completedCount}</strong>
+        </article>
+        <article className="stat-card metrics-stat-card">
+          <span className="stat-label">{text.rate}</span>
+          <strong>{analysis.metrics.completionRate}%</strong>
+        </article>
+        <article className="stat-card metrics-stat-card">
+          <span className="stat-label">{text.avgMinutes}</span>
+          <strong>{analysis.metrics.averageMinutes}分钟</strong>
+        </article>
+        <article className="stat-card metrics-stat-card">
+          <span className="stat-label">{text.avgTurns}</span>
+          <strong>{analysis.metrics.averageTurns}</strong>
+        </article>
+        <article className="stat-card metrics-stat-card">
+          <span className="stat-label">{text.latest}</span>
+          <strong>{analysis.latestSnapshot ? formatDateTime(analysis.latestSnapshot.createdAt) : text.none}</strong>
+        </article>
       </section>
 
       <section className="section-card stack-gap">
@@ -78,7 +102,9 @@ export default async function ProjectAnalysisPage({ params }: AnalysisPageProps)
             <h2>{text.recordsTitle}</h2>
             <p>{text.recordsDesc}</p>
           </div>
-          <Link className="ghost-button action-ghost-button" href={`/projects/${analysis.project.id}/share`}>{text.manageShare}</Link>
+          <Link className="ghost-button action-ghost-button" href={`/projects/${analysis.project.id}/share`}>
+            {text.manageShare}
+          </Link>
         </div>
 
         <div className="stack-gap small-gap">
@@ -91,11 +117,27 @@ export default async function ProjectAnalysisPage({ params }: AnalysisPageProps)
                   <div className="row-between wrap-row analysis-session-head">
                     <div>
                       <div className="tag-row">
-                        <span className={`status-pill ${session.status === "COMPLETED" ? "success" : session.status === "ACTIVE" ? "warning" : "danger"}`}>
-                          {session.status === "COMPLETED" ? text.sessionCompleted : session.status === "ACTIVE" ? text.sessionActive : text.sessionAbandoned}
+                        <span
+                          className={`status-pill ${
+                            session.status === "COMPLETED"
+                              ? "success"
+                              : session.status === "ACTIVE"
+                                ? "warning"
+                                : "danger"
+                          }`}
+                        >
+                          {session.status === "COMPLETED"
+                            ? text.sessionCompleted
+                            : session.status === "ACTIVE"
+                              ? text.sessionActive
+                              : text.sessionAbandoned}
                         </span>
-                        <span className="tiny-pill">{text.startedAt} {formatDateTime(session.startedAt)}</span>
-                        <span className="tiny-pill">{text.turns} {session.turns.length}</span>
+                        <span className="tiny-pill">
+                          {text.startedAt} {formatDateTime(session.startedAt)}
+                        </span>
+                        <span className="tiny-pill">
+                          {text.turns} {session.turns.length}
+                        </span>
                       </div>
                       <h3 className="analysis-session-title">{session.respondentName || text.anonymous}</h3>
                     </div>
@@ -121,7 +163,11 @@ export default async function ProjectAnalysisPage({ params }: AnalysisPageProps)
 
                   {session.tags.length ? (
                     <div className="tag-row analysis-session-tags">
-                      {session.tags.map((tag) => <span className="tiny-pill" key={tag}>{tag}</span>)}
+                      {session.tags.map((tag) => (
+                        <span className="tiny-pill" key={tag}>
+                          {tag}
+                        </span>
+                      ))}
                     </div>
                   ) : null}
 
@@ -136,7 +182,11 @@ export default async function ProjectAnalysisPage({ params }: AnalysisPageProps)
                           <strong>{summary.question}</strong>
                           <p className="helper-text analysis-session-summary-copy">{summary.summary}</p>
                           <div className="tag-row analysis-session-tags">
-                            {summary.tags.map((tag) => <span className="tiny-pill" key={tag}>{tag}</span>)}
+                            {summary.tags.map((tag) => (
+                              <span className="tiny-pill" key={tag}>
+                                {tag}
+                              </span>
+                            ))}
                           </div>
                         </div>
                       ))}
@@ -152,7 +202,9 @@ export default async function ProjectAnalysisPage({ params }: AnalysisPageProps)
                         </div>
                         <p className="analysis-session-turn-prompt">{turn.askedPrompt}</p>
                         <p className="helper-text analysis-session-turn-answer">{turn.answerText}</p>
-                        {turn.audioAsset?.filePath ? <audio className="analysis-session-turn-audio" controls src={turn.audioAsset.filePath} /> : null}
+                        {turn.audioAsset?.filePath ? (
+                          <audio className="analysis-session-turn-audio" controls src={turn.audioAsset.filePath} />
+                        ) : null}
                       </div>
                     ))}
                   </div>

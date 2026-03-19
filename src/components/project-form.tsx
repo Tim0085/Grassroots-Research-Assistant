@@ -16,6 +16,12 @@ import {
 export type FieldType = "TEXT" | "TEXTAREA" | "NUMBER" | "SELECT";
 export type QuestionType = "OPEN" | "SINGLE" | "MULTI";
 
+export type WorkspaceChoice = {
+  id: string;
+  name: string;
+  archivedAt?: string | null;
+};
+
 export type EditableField = {
   key: string;
   label: string;
@@ -36,6 +42,7 @@ export type EditableQuestion = {
 
 export type ProjectEditorState = {
   id?: string;
+  workspaceId?: string;
   name: string;
   objective: string;
   background: string;
@@ -55,6 +62,10 @@ type ProjectFormProps = {
   mode?: "create" | "edit";
   embedded?: boolean;
   isAdmin?: boolean;
+  workspaceOptions?: WorkspaceChoice[];
+  defaultWorkspaceId?: string | null;
+  workspaceLocked?: boolean;
+  requireWorkspaceSelection?: boolean;
   activeSessionCount?: number;
   deleteRequestedAt?: string | null;
   deleteRequestedByName?: string | null;
@@ -98,6 +109,10 @@ const text = {
   summaryTitle: "\u9879\u76ee\u76ee\u6807\u4e0e\u4e3b\u95ee\u9898",
   summaryDesc: "\u5148\u5b9a\u4e49\u8fd9\u4e2a\u9879\u76ee\u8981\u95ee\u4ec0\u4e48\uff0c\u518d\u9010\u6b65\u8865\u5145\u8bbf\u8c08\u98ce\u683c\u4e0e\u6d41\u7a0b\u8bbe\u7f6e\u3002",
   projectName: "\u9879\u76ee\u540d\u79f0",
+  workspaceLabel: "所属工作空间",
+  workspaceRequiredHint: "请先选择一个目标工作空间。",
+  workspaceAdminHint: "管理员在全部工作空间视图下创建项目时，需要先明确选择目标工作空间。",
+  workspaceMemberHint: "当前项目会创建在你正在使用的工作空间内。",
   maxFollowUps: "\u6bcf\u4e2a\u4e3b\u95ee\u9898\u6700\u5927\u8ffd\u95ee\u6b21\u6570",
   saveAudioLabel: "\u4fdd\u5b58\u53d7\u8bbf\u8005\u5f55\u97f3",
   saveAudioHelp: "\u5173\u95ed\u540e\u4ec5\u4fdd\u7559\u8f6c\u5199\u6587\u5b57\u3002",
@@ -234,6 +249,7 @@ const blankField = (): EditableField => ({
 });
 
 const defaultState: ProjectEditorState = {
+  workspaceId: "",
   name: "",
   objective: "",
   background: DEFAULT_INTERVIEW_BACKGROUND_PROMPT,
@@ -301,13 +317,20 @@ export function ProjectForm({
   mode = "create",
   embedded = false,
   isAdmin = false,
+  workspaceOptions = [],
+  defaultWorkspaceId = null,
+  workspaceLocked = false,
+  requireWorkspaceSelection = false,
   activeSessionCount = 0,
   deleteRequestedAt = null,
   deleteRequestedByName = null,
 }: ProjectFormProps) {
   const router = useRouter();
   const isEditMode = mode === "edit" && Boolean(initialValue?.id);
-  const [form, setForm] = useState<ProjectEditorState>(initialValue ?? defaultState);
+  const [form, setForm] = useState<ProjectEditorState>(() => ({
+    ...(initialValue ?? defaultState),
+    workspaceId: initialValue?.workspaceId ?? defaultWorkspaceId ?? "",
+  }));
   const [pending, setPending] = useState(false);
   const [deletingProject, setDeletingProject] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -338,6 +361,8 @@ export function ProjectForm({
       : deleteRequestPending
         ? null
         : text.requestDelete;
+  const workspaceSelectionMissing =
+    !isEditMode && requireWorkspaceSelection && !form.workspaceId?.trim();
 
   useEffect(() => {
     setActiveSessionCountState(activeSessionCount);
@@ -347,6 +372,19 @@ export function ProjectForm({
     setDeleteRequestedAtState(deleteRequestedAt);
     setDeleteRequestedByNameState(deleteRequestedByName);
   }, [deleteRequestedAt, deleteRequestedByName]);
+
+  useEffect(() => {
+    if (isEditMode) {
+      return;
+    }
+
+    if (defaultWorkspaceId && !form.workspaceId) {
+      setForm((current) => ({
+        ...current,
+        workspaceId: defaultWorkspaceId,
+      }));
+    }
+  }, [defaultWorkspaceId, form.workspaceId, isEditMode]);
 
   function updateField(index: number, patch: Partial<EditableField>) {
     setForm((current) => ({
@@ -505,6 +543,7 @@ ${presetPrompt}`,
 
   function buildPayload(status: "DRAFT" | "PUBLISHED") {
     return {
+      workspaceId: form.workspaceId?.trim() || null,
       name: form.name.trim(),
       objective: form.objective.trim(),
       background: form.background.trim(),
@@ -726,6 +765,11 @@ ${presetPrompt}`,
           {deleteRequestedAtText ? ` · ${text.deleteRequestedAtLabel}：${deleteRequestedAtText}` : ""}
         </p>
       ) : null}
+      {workspaceSelectionMissing ? (
+        <p className="helper-text danger-text wrap-anywhere" role="alert">
+          {text.workspaceRequiredHint}
+        </p>
+      ) : null}
 
       <section className="section-card stack-gap form-section-slim project-create-section">
         <div className="section-heading compact-heading">
@@ -741,6 +785,28 @@ ${presetPrompt}`,
             <span className="form-label">{text.projectName}</span>
             <input className="text-input" onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} value={form.name} />
           </label>
+
+          {!isEditMode ? (
+            <label className="form-field">
+              <span className="form-label">{text.workspaceLabel}</span>
+              <select
+                className="select-input"
+                disabled={workspaceLocked || workspaceOptions.length === 0}
+                onChange={(event) => setForm((current) => ({ ...current, workspaceId: event.target.value }))}
+                value={form.workspaceId ?? ""}
+              >
+                {requireWorkspaceSelection ? <option value="">{text.workspaceRequiredHint}</option> : null}
+                {workspaceOptions.map((workspace) => (
+                  <option key={workspace.id} value={workspace.id}>
+                    {workspace.name}
+                  </option>
+                ))}
+              </select>
+              <p className="helper-text">
+                {isAdmin && !workspaceLocked ? text.workspaceAdminHint : text.workspaceMemberHint}
+              </p>
+            </label>
+          ) : null}
 
           <label className="form-field full-span">
             <span className="form-label">{text.objective}</span>
@@ -990,7 +1056,7 @@ ${presetPrompt}`,
           <div className="action-row wrap-row">
             <button
               className="secondary-button"
-              disabled={pending || deletingProject}
+              disabled={pending || deletingProject || workspaceSelectionMissing}
               onClick={() => saveProject("DRAFT")}
               type="button"
             >
@@ -998,7 +1064,7 @@ ${presetPrompt}`,
             </button>
             <button
               className="primary-button"
-              disabled={pending || deletingProject}
+              disabled={pending || deletingProject || workspaceSelectionMissing}
               onClick={() => saveProject("PUBLISHED")}
               type="button"
             >

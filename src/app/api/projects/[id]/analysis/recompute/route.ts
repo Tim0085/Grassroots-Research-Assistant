@@ -1,8 +1,9 @@
-﻿import { NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { jsonError, jsonOk } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { safeJsonParse } from "@/lib/utils";
+import { getProjectAccessWhere } from "@/lib/workspaces";
 
 type AnalysisRecomputeRouteProps = {
   params: Promise<{ id: string }>;
@@ -10,11 +11,14 @@ type AnalysisRecomputeRouteProps = {
 
 export async function POST(_: NextRequest, { params }: AnalysisRecomputeRouteProps) {
   try {
-    await requireUser();
+    const user = await requireUser();
     const { id } = await params;
 
-    const project = await prisma.project.findUnique({
-      where: { id },
+    const project = await prisma.project.findFirst({
+      where: {
+        id,
+        ...getProjectAccessWhere(user),
+      },
       include: { sessions: true },
     });
 

@@ -4,6 +4,7 @@ import { hashPassword, setAuthCookie } from "@/lib/auth";
 import { jsonError, jsonOk } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { registerSchema } from "@/lib/validators";
+import { ensureWorkspaceBootstrap } from "@/lib/workspaces";
 
 const text = {
   invalid: "\u53c2\u6570\u6709\u8bef",
@@ -13,6 +14,7 @@ const text = {
 
 export async function POST(request: NextRequest) {
   try {
+    await ensureWorkspaceBootstrap();
     const body = await request.json();
     const parsed = registerSchema.safeParse(body);
 

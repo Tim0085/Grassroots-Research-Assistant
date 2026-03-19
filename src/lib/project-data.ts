@@ -4,14 +4,39 @@ import {
   QuestionType,
   RespondentFieldType,
   SessionStatus,
+  User,
 } from "@prisma/client";
 import { differenceInMinutes } from "date-fns";
 import { prisma } from "@/lib/prisma";
 import { average, safeJsonParse } from "@/lib/utils";
+import { WorkspaceContext, getProjectAccessWhere } from "@/lib/workspaces";
 
-export async function listProjects() {
+export async function listProjects(
+  user: Pick<User, "id" | "role">,
+  workspaceContext: WorkspaceContext,
+) {
+  if (workspaceContext.mode === "NONE") {
+    return [];
+  }
+
+  const where =
+    workspaceContext.mode === "ALL"
+      ? {}
+      : {
+          workspaceId: workspaceContext.activeWorkspaceId ?? "__no_workspace__",
+          ...getProjectAccessWhere(user),
+        };
+
   const projects = await prisma.project.findMany({
+    where,
     include: {
+      workspace: {
+        select: {
+          id: true,
+          name: true,
+          archivedAt: true,
+        },
+      },
       deleteRequestedBy: {
         select: {
           name: true,
@@ -41,10 +66,14 @@ export async function listProjects() {
   });
 }
 
-export async function getProjectDetail(projectId: string) {
-  return prisma.project.findUnique({
-    where: { id: projectId },
+export async function getProjectDetail(user: Pick<User, "id" | "role">, projectId: string) {
+  return prisma.project.findFirst({
+    where: {
+      id: projectId,
+      ...getProjectAccessWhere(user),
+    },
     include: {
+      workspace: true,
       createdBy: true,
       deleteRequestedBy: true,
       questions: { orderBy: { order: "asc" } },
@@ -119,10 +148,20 @@ export async function getSessionByToken(publicToken: string) {
   });
 }
 
-export async function getAnalysisData(projectId: string) {
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
+export async function getAnalysisData(user: Pick<User, "id" | "role">, projectId: string) {
+  const project = await prisma.project.findFirst({
+    where: {
+      id: projectId,
+      ...getProjectAccessWhere(user),
+    },
     include: {
+      workspace: {
+        select: {
+          id: true,
+          name: true,
+          archivedAt: true,
+        },
+      },
       questions: { orderBy: { order: "asc" } },
       sessions: {
         include: {

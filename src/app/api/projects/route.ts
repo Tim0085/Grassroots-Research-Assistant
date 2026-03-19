@@ -4,6 +4,7 @@ import { jsonError, jsonOk } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { normalizeKey } from "@/lib/utils";
 import { projectPayloadSchema } from "@/lib/validators";
+import { getProjectAccessWhere, getWorkspaceContext, resolveWorkspaceForProjectCreation } from "@/lib/workspaces";
 
 function prepareFields(
   respondentFields: Array<{
@@ -56,17 +57,40 @@ function prepareQuestions(
 }
 
 export async function GET() {
-  await requireUser();
+  const user = await requireUser();
+  const workspaceContext = await getWorkspaceContext(user);
+
+  if (workspaceContext.mode === "NONE") {
+    return jsonOk({ projects: [], activeWorkspaceId: null, workspaceMode: "NONE" });
+  }
 
   const projects = await prisma.project.findMany({
+    where:
+      workspaceContext.mode === "ALL"
+        ? {}
+        : {
+            workspaceId: workspaceContext.activeWorkspaceId ?? "__no_workspace__",
+            ...getProjectAccessWhere(user),
+          },
     include: {
+      workspace: {
+        select: {
+          id: true,
+          name: true,
+          archivedAt: true,
+        },
+      },
       questions: { orderBy: { order: "asc" } },
       respondentFields: { orderBy: { order: "asc" } },
     },
     orderBy: { updatedAt: "desc" },
   });
 
-  return jsonOk({ projects });
+  return jsonOk({
+    projects,
+    activeWorkspaceId: workspaceContext.activeWorkspaceId,
+    workspaceMode: workspaceContext.mode,
+  });
 }
 
 export async function POST(request: NextRequest) {
@@ -79,9 +103,15 @@ export async function POST(request: NextRequest) {
       return jsonError(parsed.error.issues[0]?.message ?? "参数有误");
     }
 
+    const targetWorkspace = await resolveWorkspaceForProjectCreation(user, parsed.data.workspaceId);
+    if (!targetWorkspace) {
+      return jsonError("请先选择一个可用的工作空间", 400);
+    }
+
     const payload = parsed.data;
     const project = await prisma.project.create({
       data: {
+        workspaceId: targetWorkspace.id,
         name: payload.name,
         objective: payload.objective,
         background: payload.background,

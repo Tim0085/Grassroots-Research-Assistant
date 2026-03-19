@@ -2,21 +2,22 @@ import { z } from "zod";
 
 const respondentFieldTypeSchema = z.enum(["TEXT", "TEXTAREA", "NUMBER", "SELECT"]);
 const questionTypeSchema = z.enum(["OPEN", "SINGLE", "MULTI"]);
+const workspaceMemberRoleSchema = z.enum(["LEAD", "MEMBER"]);
 
 export const registerSchema = z.object({
-  name: z.string().trim().min(2, "\u59d3\u540d\u81f3\u5c11\u9700\u8981 2 \u4e2a\u5b57\u7b26"),
-  email: z.string().trim().email("\u8bf7\u8f93\u5165\u6709\u6548\u7684\u90ae\u7bb1\u5730\u5740"),
-  password: z.string().min(6, "\u5bc6\u7801\u81f3\u5c11\u9700\u8981 6 \u4f4d"),
+  name: z.string().trim().min(2, "姓名至少需要 2 个字符"),
+  email: z.string().trim().email("请输入有效的邮箱地址"),
+  password: z.string().min(6, "密码至少需要 6 位"),
 });
 
 export const loginSchema = z.object({
-  email: z.string().trim().email("\u8bf7\u8f93\u5165\u6709\u6548\u7684\u90ae\u7bb1\u5730\u5740"),
-  password: z.string().min(6, "\u5bc6\u7801\u81f3\u5c11\u9700\u8981 6 \u4f4d"),
+  email: z.string().trim().email("请输入有效的邮箱地址"),
+  password: z.string().min(6, "密码至少需要 6 位"),
 });
 
 export const respondentFieldSchema = z.object({
-  key: z.string().trim().min(1, "\u5b57\u6bb5 Key \u4e0d\u80fd\u4e3a\u7a7a"),
-  label: z.string().trim().min(1, "\u8bf7\u586b\u5199\u5b57\u6bb5\u540d\u79f0"),
+  key: z.string().trim().min(1, "字段 Key 不能为空"),
+  label: z.string().trim().min(1, "请填写字段名称"),
   type: respondentFieldTypeSchema,
   required: z.boolean().default(false),
   placeholder: z.string().trim().optional().nullable(),
@@ -26,7 +27,7 @@ export const respondentFieldSchema = z.object({
 export const projectQuestionSchema = z
   .object({
     id: z.string().trim().optional(),
-    text: z.string().trim().min(1, "\u8bf7\u586b\u5199\u95ee\u9898\u5185\u5bb9"),
+    text: z.string().trim().min(1, "请填写问题内容"),
     questionType: questionTypeSchema.default("OPEN"),
     aiHint: z.string().trim().optional().nullable(),
     imageUrl: z.string().trim().optional().nullable(),
@@ -36,24 +37,25 @@ export const projectQuestionSchema = z
     if (value.questionType !== "OPEN" && value.options.length < 2) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "\u9009\u9879\u9898\u81f3\u5c11\u9700\u8981 2 \u4e2a\u9009\u9879",
+        message: "选项题至少需要 2 个选项",
         path: ["options"],
       });
     }
   });
 
 export const projectPayloadSchema = z.object({
-  name: z.string().trim().min(2, "\u9879\u76ee\u540d\u79f0\u81f3\u5c11\u9700\u8981 2 \u4e2a\u5b57\u7b26"),
-  objective: z.string().trim().min(8, "\u8bf7\u586b\u5199\u66f4\u5b8c\u6574\u7684\u7814\u7a76\u76ee\u6807"),
-  background: z.string().trim().min(8, "\u8bf7\u586b\u5199\u66f4\u5b8c\u6574\u7684\u8bbf\u8c08\u80cc\u666f"),
-  interviewerPrompt: z.string().trim().min(8, "\u8bf7\u586b\u5199\u66f4\u5b8c\u6574\u7684\u63d0\u95ee\u63d0\u793a\u8bcd"),
-  introText: z.string().trim().min(4, "\u8bf7\u586b\u5199\u5f00\u573a\u8bf4\u660e"),
-  consentText: z.string().trim().min(4, "\u8bf7\u586b\u5199\u540c\u610f\u63d0\u793a"),
-  closingText: z.string().trim().min(2, "\u8bf7\u586b\u5199\u7ed3\u675f\u8bed"),
+  workspaceId: z.string().trim().optional().nullable(),
+  name: z.string().trim().min(2, "项目名称至少需要 2 个字符"),
+  objective: z.string().trim().min(8, "请填写更完整的研究目标"),
+  background: z.string().trim().min(8, "请填写更完整的访谈背景"),
+  interviewerPrompt: z.string().trim().min(8, "请填写更完整的提问提示词"),
+  introText: z.string().trim().min(4, "请填写开场说明"),
+  consentText: z.string().trim().min(4, "请填写同意提示"),
+  closingText: z.string().trim().min(2, "请填写结束语"),
   saveInterviewAudio: z.boolean().default(false),
   status: z.enum(["DRAFT", "PUBLISHED"]).default("DRAFT"),
   maxFollowUpsPerQuestion: z.coerce.number().int().min(0).max(2),
-  questions: z.array(projectQuestionSchema).min(1, "\u81f3\u5c11\u9700\u8981 1 \u4e2a\u4e3b\u95ee\u9898"),
+  questions: z.array(projectQuestionSchema).min(1, "至少需要 1 个主问题"),
   respondentFields: z.array(respondentFieldSchema).default([]),
 });
 
@@ -91,7 +93,7 @@ export const submitTurnSchema = z
     if (!value.answerText?.trim() && value.selectedOptions.length === 0) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "\u8bf7\u5148\u8f93\u5165\u56de\u7b54\u6216\u9009\u62e9\u9009\u9879",
+        message: "请先输入回答或选择选项",
         path: ["answerText"],
       });
     }
@@ -100,6 +102,38 @@ export const submitTurnSchema = z
 export const userAdminUpdateSchema = z.object({
   role: z.enum(["ADMIN", "MEMBER"]),
   isDisabled: z.boolean(),
+});
+
+export const workspaceCreateSchema = z.object({
+  name: z.string().trim().min(2, "工作空间名称至少需要 2 个字符"),
+});
+
+export const workspaceAdminUpdateSchema = z
+  .object({
+    action: z.enum(["rename", "archive", "restore"]),
+    name: z.string().trim().optional().nullable(),
+  })
+  .superRefine((value, context) => {
+    if (value.action === "rename" && !value.name?.trim()) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "请填写新的工作空间名称",
+        path: ["name"],
+      });
+    }
+  });
+
+export const workspaceActiveSchema = z.object({
+  workspaceId: z.string().trim().min(1, "请先选择工作空间"),
+});
+
+export const workspaceMembershipCreateSchema = z.object({
+  email: z.string().trim().email("请输入有效的邮箱地址"),
+  role: workspaceMemberRoleSchema.default("MEMBER"),
+});
+
+export const workspaceMembershipUpdateSchema = z.object({
+  role: workspaceMemberRoleSchema,
 });
 
 const nullableString = z.string().trim().optional().nullable();

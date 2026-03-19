@@ -55,6 +55,7 @@ type SnapshotItem = {
 type ProjectWorkbenchProps = {
   projectId: string;
   projectName: string;
+  workspaceName: string;
   createdByName: string;
   deleteRequestedAt: string | null;
   deleteRequestedByName: string | null;
@@ -157,6 +158,7 @@ function durationMinutes(startedAt: string, endedAt: string | null) {
 export function ProjectWorkbench({
   projectId,
   projectName,
+  workspaceName,
   createdByName,
   deleteRequestedAt,
   deleteRequestedByName,
@@ -303,7 +305,7 @@ export function ProjectWorkbench({
           <div>
             <div className="section-kicker">{text.workspaceBadge}</div>
             <h1 className="wrap-anywhere">{projectName}</h1>
-            <p className="hero-meta wrap-anywhere">{`${text.createdBy}${createdByName} · ${text.updatedAt} ${formatDateTime(updatedAt)} · ${status === "PUBLISHED" ? text.published : text.draft}`}</p>
+            <p className="hero-meta wrap-anywhere">{`工作空间：${workspaceName} · ${text.createdBy}${createdByName} · ${text.updatedAt} ${formatDateTime(updatedAt)} · ${status === "PUBLISHED" ? text.published : text.draft}`}</p>
           </div>
           <div className="hero-actions wrap-row">
             <Link className="ghost-button action-ghost-button" href={`/projects/${projectId}/share`}>

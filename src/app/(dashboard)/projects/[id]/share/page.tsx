@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ShareManager } from "@/components/share-manager";
+import { requireUser } from "@/lib/auth";
 import { getProjectDetail } from "@/lib/project-data";
 import { getBaseUrl } from "@/lib/utils";
 
@@ -9,16 +10,17 @@ type SharePageProps = {
 };
 
 const text = {
-  badge: "\u5206\u4eab\u7ba1\u7406",
-  currentStatus: "\u5f53\u524d\u72b6\u6001\uff1a",
-  published: "\u5df2\u53d1\u5e03",
-  draft: "\u8349\u7a3f",
-  back: "\u8fd4\u56de\u9879\u76ee",
+  badge: "分享管理",
+  currentStatus: "当前状态：",
+  published: "已发布",
+  draft: "草稿",
+  back: "返回项目",
 };
 
 export default async function ProjectSharePage({ params }: SharePageProps) {
+  const user = await requireUser();
   const { id } = await params;
-  const project = await getProjectDetail(id);
+  const project = await getProjectDetail(user, id);
 
   if (!project) {
     notFound();
@@ -31,7 +33,10 @@ export default async function ProjectSharePage({ params }: SharePageProps) {
           <div>
             <span className="badge-chip">{text.badge}</span>
             <h1>{project.name}</h1>
-            <p>{text.currentStatus}{project.status === "PUBLISHED" ? text.published : text.draft}</p>
+            <p>
+              {text.currentStatus}
+              {project.status === "PUBLISHED" ? text.published : text.draft}
+            </p>
           </div>
           <Link className="ghost-button" href={`/projects/${project.id}`}>
             {text.back}
