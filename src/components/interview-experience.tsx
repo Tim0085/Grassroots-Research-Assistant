@@ -38,6 +38,7 @@ type SessionState = {
   publicToken: string;
   status: "ACTIVE" | "COMPLETED" | "ABANDONED";
   respondentName: string | null;
+  respondentIp?: string | null;
   respondentMeta: Record<string, string>;
   currentQuestionIndex: number;
   currentPromptText: string;

@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { Copy, Eye, FileDown, FileJson, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { ProjectForm, type ProjectEditorState } from "@/components/project-form";
 import { RecomputeAnalysisButton } from "@/components/recompute-analysis-button";
 import { ModalPortal } from "@/components/modal-portal";
@@ -37,6 +37,7 @@ type SessionItem = {
   id: string;
   publicToken: string;
   respondentName: string | null;
+  respondentIp: string | null;
   respondentMeta: Record<string, string>;
   status: "ACTIVE" | "COMPLETED" | "ABANDONED";
   startedAt: string;
@@ -66,10 +67,12 @@ type ProjectWorkbenchProps = {
   shareLinks: ShareLinkItem[];
   sessions: SessionItem[];
   latestSnapshot: SnapshotItem | null;
+  initialSuccessFlash: "draft-saved" | "project-published" | null;
 };
 
 type SessionFilter = "ALL" | "COMPLETED" | "ACTIVE";
 type WorkbenchView = "SETUP" | "SESSIONS" | "SHARE_REPORT";
+type WorkbenchSuccessModal = null | "draft-saved" | "project-published";
 
 const text = {
   workspaceBadge: "\u9879\u76ee\u5de5\u4f5c\u53f0",
@@ -141,6 +144,12 @@ const text = {
   exporting: "\u5bfc\u51fa\u4e2d...",
   close: "\u5173\u95ed",
   copy: "\u590d\u5236",
+  draftSavedTitle: "草稿保存成功",
+  draftSavedDesc: "当前修改已经保存，你可以继续编辑问题、提示词和发布设置。",
+  publishSuccessTitle: "项目发布成功",
+  publishSuccessDesc: "项目已经可以分享给受访者；分享入口在项目工作台的“分享管理”。",
+  continueEditing: "继续查看项目",
+  goShare: "前往分享管理",
 };
 
 function getSessionLabel(status: SessionItem["status"]) {
@@ -169,8 +178,10 @@ export function ProjectWorkbench({
   shareLinks,
   sessions,
   latestSnapshot,
+  initialSuccessFlash,
 }: ProjectWorkbenchProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const [filter, setFilter] = useState<SessionFilter>("ALL");
   const [view, setView] = useState<WorkbenchView>(status === "DRAFT" ? "SETUP" : "SESSIONS");
   const [selectedSession, setSelectedSession] = useState<SessionItem | null>(null);
@@ -178,6 +189,16 @@ export function ProjectWorkbench({
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<"excel" | "json" | null>(null);
+  const [successModal, setSuccessModal] = useState<WorkbenchSuccessModal>(null);
+
+  useEffect(() => {
+    if (!initialSuccessFlash) {
+      return;
+    }
+
+    setSuccessModal(initialSuccessFlash);
+    router.replace(pathname, { scroll: false });
+  }, [initialSuccessFlash, pathname, router]);
 
   const filteredSessions = useMemo(() => {
     if (filter === "ALL") return sessions;
@@ -348,15 +369,15 @@ export function ProjectWorkbench({
 
       <div className="workbench-flow" role="tabpanel">
         {view === "SETUP" ? (
-          <ProjectForm
-            activeSessionCount={activeSessionCount}
-            deleteRequestedAt={deleteRequestedAt}
-            deleteRequestedByName={deleteRequestedByName}
-            embedded
-            initialValue={initialEditorState}
-            isAdmin={isAdmin}
-            mode="edit"
-          />
+            <ProjectForm
+              activeSessionCount={activeSessionCount}
+              deleteRequestedAt={deleteRequestedAt}
+              deleteRequestedByName={deleteRequestedByName}
+              embedded
+              initialValue={initialEditorState}
+              isAdmin={isAdmin}
+              mode="edit"
+            />
         ) : null}
 
         {view === "SESSIONS" ? (
@@ -551,6 +572,12 @@ export function ProjectWorkbench({
             <section className="mini-card stack-gap session-detail-respondent">
               <strong>{text.respondentInfo}</strong>
               <div className="meta-list">
+                {selectedSession.respondentIp ? (
+                  <div className="meta-row">
+                    <span className="wrap-anywhere">IP地址</span>
+                    <strong className="wrap-anywhere">{selectedSession.respondentIp}</strong>
+                  </div>
+                ) : null}
                 {Object.keys(selectedSession.respondentMeta).length ? (
                   Object.entries(selectedSession.respondentMeta).map(([key, value]) => (
                     <div className="meta-row" key={key}>
@@ -605,6 +632,40 @@ export function ProjectWorkbench({
               </button>
             </div>
           </div>
+          </div>
+        </ModalPortal>
+      ) : null}
+
+      {successModal ? (
+        <ModalPortal>
+          <div className="modal-backdrop" onClick={() => setSuccessModal(null)}>
+            <div className="modal-card confirm-delete-modal success-feedback-modal" onClick={(event) => event.stopPropagation()}>
+              <div className="section-heading compact-heading">
+                <div>
+                  <span className="badge-chip">
+                    {successModal === "project-published" ? text.published : text.draft}
+                  </span>
+                  <h2>{successModal === "project-published" ? text.publishSuccessTitle : text.draftSavedTitle}</h2>
+                  <p>{successModal === "project-published" ? text.publishSuccessDesc : text.draftSavedDesc}</p>
+                </div>
+              </div>
+
+              <section className="mini-card stack-gap">
+                <strong className="wrap-anywhere">{projectName}</strong>
+                <p className="helper-text wrap-anywhere">{`工作空间：${workspaceName}`}</p>
+              </section>
+
+              <div className="editor-footer confirm-delete-actions">
+                <button className="ghost-button" onClick={() => setSuccessModal(null)} type="button">
+                  {text.continueEditing}
+                </button>
+                {successModal === "project-published" ? (
+                  <Link className="primary-button" href={`/projects/${projectId}/share`}>
+                    {text.goShare}
+                  </Link>
+                ) : null}
+              </div>
+            </div>
           </div>
         </ModalPortal>
       ) : null}

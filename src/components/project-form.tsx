@@ -2,10 +2,29 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ImagePlus, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
+import {
+  closestCenter,
+  DndContext,
+  type DragEndEvent,
+  KeyboardSensor,
+  MouseSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { GripVertical, ImagePlus, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
+import { nanoid } from "nanoid";
 import { useEffect, useRef, useState } from "react";
 import { AdaptivePreviewImage } from "@/components/adaptive-preview-image";
-import { ModalPortal } from "@/components/modal-portal";
+import { DialogModal } from "@/components/dialog-modal";
 import { formatDateTime, normalizeKey } from "@/lib/utils";
 import {
   DEFAULT_INTERVIEWER_PROMPT,
@@ -33,6 +52,7 @@ export type EditableField = {
 
 export type EditableQuestion = {
   id?: string;
+  clientId?: string;
   text: string;
   questionType: QuestionType;
   aiHint: string;
@@ -81,6 +101,130 @@ type QuestionModalState = {
 };
 
 type ProjectDeleteModalState = null | "blocked" | "request" | "confirm" | "withdraw" | "reject";
+type ProjectSaveFeedbackState = null | "draft" | "published";
+
+function createQuestionClientId() {
+  return `question_${nanoid(10)}`;
+}
+
+function createBlankQuestion(): EditableQuestion {
+  return {
+    clientId: createQuestionClientId(),
+    text: "",
+    questionType: "OPEN",
+    aiHint: "",
+    imageUrl: "",
+    options: [],
+  };
+}
+
+function ensureQuestionClientId(
+  question: Omit<EditableQuestion, "clientId"> & Partial<Pick<EditableQuestion, "clientId">>,
+  fallbackClientId?: string,
+): EditableQuestion {
+  return {
+    ...question,
+    clientId: question.clientId ?? question.id ?? fallbackClientId ?? createQuestionClientId(),
+  };
+}
+
+type SortableQuestionItemProps = {
+  index: number;
+  question: EditableQuestion;
+  questionLabel: string;
+  questionTypeLabel: string;
+  aiHintLabel: string;
+  previewAlt: string;
+  editLabel: string;
+  removeLabel: string;
+  onEdit: () => void;
+  onRemove: () => void;
+};
+
+function SortableQuestionItem({
+  index,
+  question,
+  questionLabel,
+  questionTypeLabel,
+  aiHintLabel,
+  previewAlt,
+  editLabel,
+  removeLabel,
+  onEdit,
+  onRemove,
+}: SortableQuestionItemProps) {
+  const sortableId = question.clientId ?? question.id ?? `question_${index}`;
+  const {
+    attributes,
+    listeners,
+    setActivatorNodeRef,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: sortableId });
+
+  return (
+    <article
+      className={`question-list-item stack-gap${isDragging ? " dragging" : ""}`}
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+      }}
+    >
+      <div className="row-between wrap-row question-card-head">
+        <div className="question-card-title-block">
+          <div className="question-card-title-row">
+            <button
+              className="ghost-button quiet-button question-drag-handle"
+              ref={setActivatorNodeRef}
+              type="button"
+              aria-label={`${questionLabel} ${index + 1} 拖动排序`}
+              title="拖动排序"
+              {...attributes}
+              {...listeners}
+            >
+              <GripVertical size={16} />
+            </button>
+            <span className="tiny-pill">{`${questionLabel} ${index + 1}`}</span>
+          </div>
+          <h3 className="wrap-anywhere question-card-title">{question.text}</h3>
+        </div>
+        <div className="inline-actions wrap-row question-card-actions">
+          <span className="tiny-pill question-type-pill">{questionTypeLabel}</span>
+          <button className="ghost-button quiet-button" onClick={onEdit} type="button">
+            {editLabel}
+          </button>
+          <button className="ghost-button danger-ghost" onClick={onRemove} type="button">
+            {removeLabel}
+          </button>
+        </div>
+      </div>
+      {question.aiHint ? <p className="helper-text wrap-anywhere">{`${aiHintLabel}${question.aiHint}`}</p> : null}
+      {question.imageUrl ? (
+        <AdaptivePreviewImage
+          alt={previewAlt}
+          className="question-preview-image"
+          height={540}
+          sizes="(max-width: 768px) 90vw, 520px"
+          src={question.imageUrl}
+          style={{ height: "auto" }}
+          width={960}
+        />
+      ) : null}
+      {question.options.length ? (
+        <div className="tag-row">
+          {question.options.map((option) => (
+            <span className="tiny-pill" key={option}>
+              {option}
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </article>
+  );
+}
 
 const text = {
   intro: "\u60a8\u597d\uff0c\u611f\u8c22\u60a8\u53c2\u4e0e\u672c\u6b21\u8bbf\u8c08\uff0c\u8bf7\u6839\u636e\u771f\u5b9e\u60c5\u51b5\u4f5c\u7b54\u3002",
@@ -94,6 +238,7 @@ const text = {
   networkFailed: "\u7f51\u7edc\u5f02\u5e38\uff0c\u6682\u65f6\u65e0\u6cd5\u4fdd\u5b58\u9879\u76ee\u6216\u4e0a\u4f20\u56fe\u7247\u3002",
   questionRequired: "\u8bf7\u5148\u586b\u5199\u95ee\u9898\u5185\u5bb9\u3002",
   optionsRequired: "\u5355\u9009\u9898\u548c\u591a\u9009\u9898\u81f3\u5c11\u9700\u8981 2 \u4e2a\u9009\u9879\u3002",
+  questionInsertFailed: "请先完成当前问题内容，再插入新问题。",
   saveFailed: "\u4fdd\u5b58\u9879\u76ee\u5931\u8d25\u3002",
   publishSuccess: "\u9879\u76ee\u53d1\u5e03\u6210\u529f\u3002",
   draftSuccess: "\u8349\u7a3f\u4fdd\u5b58\u6210\u529f\u3002",
@@ -236,7 +381,15 @@ const text = {
   uploadImage: "\u4e0a\u4f20\u56fe\u7247",
   previewAlt: "\u95ee\u9898\u9884\u89c8",
   saveQuestion: "\u4fdd\u5b58\u95ee\u9898",
+  insertQuestionAbove: "在上方插入问题",
+  insertQuestionBelow: "在下方插入问题",
   batchHint: "\u652f\u6301\u6279\u91cf\u65b0\u589e\uff1a\u6bcf\u884c\u8f93\u5165 1 \u4e2a\u95ee\u9898\uff0c\u4fdd\u5b58\u65f6\u4f1a\u81ea\u52a8\u62c6\u5206\u3002",
+  draftSavedModalTitle: "草稿保存成功",
+  draftSavedModalDesc: "当前修改已经保存，你可以继续完善问题、提示词和发布设置。",
+  publishSuccessModalTitle: "项目发布成功",
+  publishSuccessModalDesc: "项目已经可以对外分享，分享入口在项目工作台的“分享管理”。",
+  continueEditing: "继续编辑",
+  openShareManager: "前往分享管理",
 };
 
 const blankField = (): EditableField => ({
@@ -262,6 +415,7 @@ const defaultState: ProjectEditorState = {
   maxFollowUpsPerQuestion: 1,
   questions: [
     {
+      clientId: "question_0",
       text: text.defaultQuestion,
       questionType: "OPEN",
       aiHint: text.defaultHint,
@@ -298,6 +452,10 @@ function createModalState(question?: EditableQuestion, index: number | null = nu
   };
 }
 
+function normalizeQuestions(questions: EditableQuestion[]) {
+  return questions.map((question, index) => ensureQuestionClientId(question, `question_${index}`));
+}
+
 function splitOptions(value: string) {
   return value
     .split(/\n|,/)
@@ -328,13 +486,19 @@ export function ProjectForm({
   const router = useRouter();
   const isEditMode = mode === "edit" && Boolean(initialValue?.id);
   const [form, setForm] = useState<ProjectEditorState>(() => ({
-    ...(initialValue ?? defaultState),
+    ...(initialValue
+      ? {
+          ...initialValue,
+          questions: normalizeQuestions(initialValue.questions),
+        }
+      : defaultState),
     workspaceId: initialValue?.workspaceId ?? defaultWorkspaceId ?? "",
   }));
   const [pending, setPending] = useState(false);
   const [deletingProject, setDeletingProject] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [saveFeedbackModal, setSaveFeedbackModal] = useState<ProjectSaveFeedbackState>(null);
   const [questionModal, setQuestionModal] = useState<QuestionModalState | null>(null);
   const [fieldPendingDeleteIndex, setFieldPendingDeleteIndex] = useState<number | null>(null);
   const [questionPendingDeleteIndex, setQuestionPendingDeleteIndex] = useState<number | null>(null);
@@ -352,6 +516,18 @@ export function ProjectForm({
   const deleteRequestedAtText = deleteRequestedAtState ? formatDateTime(deleteRequestedAtState) : null;
   const showWithdrawButton = isEditMode && !isAdmin && deleteRequestPending;
   const showRejectButton = isEditMode && isAdmin && deleteRequestPending;
+  const sensors = useSensors(
+    useSensor(MouseSensor),
+    useSensor(TouchSensor, {
+      activationConstraint: {
+        delay: 220,
+        tolerance: 8,
+      },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
   const projectDeleteButtonLabel = !isEditMode
     ? null
     : isAdmin
@@ -464,38 +640,51 @@ export function ProjectForm({
     }
   }
 
-  function saveQuestionModal() {
-    if (!questionModal) return;
-
+  function buildQuestionsFromModal(currentModal: QuestionModalState) {
     const questionTexts =
-      questionModal.index == null
-        ? splitQuestionLines(questionModal.text)
-        : [questionModal.text.trim()].filter(Boolean);
+      currentModal.index == null
+        ? splitQuestionLines(currentModal.text)
+        : [currentModal.text.trim()].filter(Boolean);
 
     if (!questionTexts.length) {
       setError(text.questionRequired);
-      return;
+      return null;
     }
 
     const normalizedOptions =
-      questionModal.questionType === "OPEN" ? [] : splitOptions(questionModal.optionsText);
+      currentModal.questionType === "OPEN" ? [] : splitOptions(currentModal.optionsText);
 
-    if (questionModal.questionType !== "OPEN" && normalizedOptions.length < 2) {
+    if (currentModal.questionType !== "OPEN" && normalizedOptions.length < 2) {
       setError(text.optionsRequired);
-      return;
+      return null;
     }
 
-    const normalizedQuestions: EditableQuestion[] = questionTexts.map((questionText, questionOffset) => ({
-      id:
-        questionModal.index != null && questionOffset === 0
-          ? form.questions[questionModal.index]?.id
-          : undefined,
-      text: questionText,
-      questionType: questionModal.questionType,
-      aiHint: questionModal.aiHint.trim(),
-      imageUrl: questionModal.imageUrl.trim(),
-      options: normalizedOptions,
-    }));
+    return questionTexts.map((questionText, questionOffset) =>
+      ensureQuestionClientId({
+        id:
+          currentModal.index != null && questionOffset === 0
+            ? form.questions[currentModal.index]?.id
+            : undefined,
+        clientId:
+          currentModal.index != null && questionOffset === 0
+            ? form.questions[currentModal.index]?.clientId
+            : undefined,
+        text: questionText,
+        questionType: currentModal.questionType,
+        aiHint: currentModal.aiHint.trim(),
+        imageUrl: currentModal.imageUrl.trim(),
+        options: normalizedOptions,
+      }),
+    );
+  }
+
+  function saveQuestionModal() {
+    if (!questionModal) return;
+
+    const normalizedQuestions = buildQuestionsFromModal(questionModal);
+    if (!normalizedQuestions) {
+      return;
+    }
 
     setForm((current) => {
       if (questionModal.index == null) {
@@ -515,6 +704,62 @@ export function ProjectForm({
 
     setQuestionModal(null);
     setError(null);
+  }
+
+  function insertQuestionFromModal(position: "above" | "below") {
+    if (!questionModal || questionModal.index == null) {
+      return;
+    }
+
+    const normalizedQuestions = buildQuestionsFromModal(questionModal);
+    if (!normalizedQuestions?.length) {
+      return;
+    }
+
+    const currentIndex = questionModal.index;
+    const insertedQuestion = createBlankQuestion();
+    const insertIndex = position === "above" ? currentIndex : currentIndex + 1;
+
+    setForm((current) => {
+      const nextQuestions = current.questions.map((question, index) =>
+        index === currentIndex ? normalizedQuestions[0] : question,
+      );
+      nextQuestions.splice(insertIndex, 0, insertedQuestion);
+
+      return {
+        ...current,
+        questions: nextQuestions,
+      };
+    });
+
+    setQuestionModal(createModalState(insertedQuestion, insertIndex));
+    setError(null);
+  }
+
+  function handleQuestionDragEnd(event: DragEndEvent) {
+    const { active, over } = event;
+
+    if (!over || active.id === over.id) {
+      return;
+    }
+
+    setForm((current) => {
+      const oldIndex = current.questions.findIndex(
+        (question, index) => (question.clientId ?? question.id ?? `question_${index}`) === active.id,
+      );
+      const newIndex = current.questions.findIndex(
+        (question, index) => (question.clientId ?? question.id ?? `question_${index}`) === over.id,
+      );
+
+      if (oldIndex < 0 || newIndex < 0) {
+        return current;
+      }
+
+      return {
+        ...current,
+        questions: arrayMove(current.questions, oldIndex, newIndex),
+      };
+    });
   }
 
   function appendInterviewerPromptPreset(presetPrompt: string) {
@@ -577,6 +822,7 @@ ${presetPrompt}`,
     setPending(true);
     setError(null);
     setNotice(null);
+    setSaveFeedbackModal(null);
 
     try {
       const response = await fetch(isEditMode ? `/api/projects/${form.id}` : "/api/projects", {
@@ -600,17 +846,15 @@ ${presetPrompt}`,
       setForm((current) => ({ ...current, id: data.project!.id, status: data.project!.status }));
 
       if (isEditMode) {
-        setNotice(nextStatus === "PUBLISHED" ? text.publishSuccess : text.draftSuccess);
+        setSaveFeedbackModal(nextStatus === "PUBLISHED" ? "published" : "draft");
         router.refresh();
         return;
       }
 
-      if (nextStatus === "PUBLISHED") {
-        router.replace("/projects");
-      } else {
-        router.replace(`/projects/${data.project.id}`);
-      }
-      router.refresh();
+      router.replace(
+        `/projects/${data.project.id}?flash=${nextStatus === "PUBLISHED" ? "project-published" : "draft-saved"}`,
+      );
+      return;
     } catch {
       setError(text.networkFailed);
     } finally {
@@ -975,42 +1219,30 @@ ${presetPrompt}`,
           </button>
         </div>
 
-        <div className="stack-gap small-gap">
-          {form.questions.map((question, index) => (
-            <article className="question-list-item stack-gap" key={`question_${index}`}>
-              <div className="row-between wrap-row">
-                <div>
-                  <span className="tiny-pill">{`${text.questionNo} ${index + 1}`}</span>
-                  <h3 style={{ marginTop: 10 }}>{question.text}</h3>
-                </div>
-                <div className="inline-actions wrap-row">
-                  <span className="tiny-pill">{questionTypeLabel(question.questionType)}</span>
-                  <button className="ghost-button quiet-button" onClick={() => openEditQuestionModal(index)} type="button">{text.edit}</button>
-                  <button className="ghost-button danger-ghost" onClick={() => setQuestionPendingDeleteIndex(index)} type="button">{text.remove}</button>
-                </div>
-              </div>
-              {question.aiHint ? <p className="helper-text">{`${text.aiHint}${question.aiHint}`}</p> : null}
-              {question.imageUrl ? (
-                <AdaptivePreviewImage
-                  alt={text.previewAlt}
-                  className="question-preview-image"
-                  height={540}
-                  sizes="(max-width: 768px) 90vw, 520px"
-                  src={question.imageUrl}
-                  style={{ height: "auto" }}
-                  width={960}
+        <DndContext collisionDetection={closestCenter} onDragEnd={handleQuestionDragEnd} sensors={sensors}>
+          <SortableContext
+            items={form.questions.map((question, index) => question.clientId ?? question.id ?? `question_${index}`)}
+            strategy={verticalListSortingStrategy}
+          >
+            <div className="stack-gap small-gap">
+              {form.questions.map((question, index) => (
+                <SortableQuestionItem
+                  aiHintLabel={text.aiHint}
+                  editLabel={text.edit}
+                  index={index}
+                  key={question.clientId}
+                  onEdit={() => openEditQuestionModal(index)}
+                  onRemove={() => setQuestionPendingDeleteIndex(index)}
+                  previewAlt={text.previewAlt}
+                  question={question}
+                  questionLabel={text.questionNo}
+                  questionTypeLabel={questionTypeLabel(question.questionType)}
+                  removeLabel={text.remove}
                 />
-              ) : null}
-              {question.options.length ? (
-                <div className="tag-row">
-                  {question.options.map((option) => (
-                    <span className="tiny-pill" key={option}>{option}</span>
-                  ))}
-                </div>
-              ) : null}
-            </article>
-          ))}
-        </div>
+              ))}
+            </div>
+          </SortableContext>
+        </DndContext>
       </section>
 
       <div className="sticky-footer project-create-sticky-footer">
@@ -1075,347 +1307,450 @@ ${presetPrompt}`,
       </div>
 
       {fieldPendingDelete ? (
-        <ModalPortal>
-          <div className="modal-backdrop" onClick={() => setFieldPendingDeleteIndex(null)}>
-          <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
-            <div className="section-heading compact-heading">
-              <div>
-                <span className="badge-chip">{text.fieldConfirmBadge}</span>
-                <h2>{text.fieldConfirmTitle}</h2>
-                <p>{text.fieldConfirmDesc}</p>
-              </div>
-            </div>
-
-            <section className="mini-card stack-gap">
-              <strong className="wrap-anywhere">{fieldPendingDelete.label.trim() || text.fieldFallbackLabel}</strong>
-              <p className="helper-text wrap-anywhere">{fieldPendingDelete.key.trim() || text.fieldFallbackLabel}</p>
-            </section>
-
-            <div className="editor-footer confirm-delete-actions">
-              <button className="ghost-button" onClick={() => setFieldPendingDeleteIndex(null)} type="button">
-                {text.fieldConfirmCancel}
-              </button>
-              <button className="ghost-button danger-ghost" onClick={confirmRemoveField} type="button">
-                <Trash2 size={16} />
-                {text.fieldConfirmDelete}
-              </button>
+        <DialogModal
+          ariaDescribedBy="field-delete-desc"
+          ariaLabelledBy="field-delete-title"
+          className="confirm-delete-modal"
+          onClose={() => setFieldPendingDeleteIndex(null)}
+        >
+          <div className="section-heading compact-heading">
+            <div>
+              <span className="badge-chip">{text.fieldConfirmBadge}</span>
+              <h2 id="field-delete-title">{text.fieldConfirmTitle}</h2>
+              <p id="field-delete-desc">{text.fieldConfirmDesc}</p>
             </div>
           </div>
+
+          <section className="mini-card stack-gap">
+            <strong className="wrap-anywhere">{fieldPendingDelete.label.trim() || text.fieldFallbackLabel}</strong>
+            <p className="helper-text wrap-anywhere">{fieldPendingDelete.key.trim() || text.fieldFallbackLabel}</p>
+          </section>
+
+          <div className="editor-footer confirm-delete-actions">
+            <button className="ghost-button" onClick={() => setFieldPendingDeleteIndex(null)} type="button">
+              {text.fieldConfirmCancel}
+            </button>
+            <button className="ghost-button danger-ghost" onClick={confirmRemoveField} type="button">
+              <Trash2 size={16} />
+              {text.fieldConfirmDelete}
+            </button>
           </div>
-        </ModalPortal>
+        </DialogModal>
       ) : null}
 
       {questionPendingDelete ? (
-        <ModalPortal>
-          <div className="modal-backdrop" onClick={() => setQuestionPendingDeleteIndex(null)}>
-          <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
-            <div className="section-heading compact-heading">
-              <div>
-                <span className="badge-chip">{text.questionConfirmBadge}</span>
-                <h2>{text.questionConfirmTitle}</h2>
-                <p>{text.questionConfirmDesc}</p>
-              </div>
-            </div>
-
-            <section className="mini-card stack-gap">
-              <strong className="wrap-anywhere">{questionPendingDelete.text.trim() || text.questionFallbackLabel}</strong>
-              <p className="helper-text wrap-anywhere">{questionTypeLabel(questionPendingDelete.questionType)}</p>
-            </section>
-
-            <div className="editor-footer confirm-delete-actions">
-              <button className="ghost-button" onClick={() => setQuestionPendingDeleteIndex(null)} type="button">
-                {text.questionConfirmCancel}
-              </button>
-              <button className="ghost-button danger-ghost" onClick={confirmRemoveQuestion} type="button">
-                <Trash2 size={16} />
-                {text.questionConfirmDelete}
-              </button>
+        <DialogModal
+          ariaDescribedBy="question-delete-desc"
+          ariaLabelledBy="question-delete-title"
+          className="confirm-delete-modal"
+          onClose={() => setQuestionPendingDeleteIndex(null)}
+        >
+          <div className="section-heading compact-heading">
+            <div>
+              <span className="badge-chip">{text.questionConfirmBadge}</span>
+              <h2 id="question-delete-title">{text.questionConfirmTitle}</h2>
+              <p id="question-delete-desc">{text.questionConfirmDesc}</p>
             </div>
           </div>
+
+          <section className="mini-card stack-gap">
+            <strong className="wrap-anywhere">{questionPendingDelete.text.trim() || text.questionFallbackLabel}</strong>
+            <p className="helper-text wrap-anywhere">{questionTypeLabel(questionPendingDelete.questionType)}</p>
+          </section>
+
+          <div className="editor-footer confirm-delete-actions">
+            <button className="ghost-button" onClick={() => setQuestionPendingDeleteIndex(null)} type="button">
+              {text.questionConfirmCancel}
+            </button>
+            <button className="ghost-button danger-ghost" onClick={confirmRemoveQuestion} type="button">
+              <Trash2 size={16} />
+              {text.questionConfirmDelete}
+            </button>
           </div>
-        </ModalPortal>
+        </DialogModal>
       ) : null}
 
       {questionModal ? (
-        <ModalPortal>
-          <div className="modal-backdrop" onClick={() => setQuestionModal(null)}>
-          <div className="modal-card wide-modal question-modal-card" onClick={(event) => event.stopPropagation()}>
-            <div className="section-heading compact-heading question-modal-head">
-              <div className="question-modal-head-copy">
-                <span className="badge-chip question-modal-badge">{text.modalBadge}</span>
-                <h2>{questionModal.index == null ? text.modalAddTitle : `${text.modalEditTitle} ${questionModal.index + 1}`}</h2>
-                <p className="helper-text question-modal-subtitle">
-                  {questionModal.index == null ? text.modalAddDesc : text.modalEditDesc}
-                </p>
-              </div>
+        <DialogModal
+          ariaDescribedBy="question-editor-desc"
+          ariaLabelledBy="question-editor-title"
+          className="wide-modal question-modal-card"
+          onClose={() => setQuestionModal(null)}
+        >
+          <div className="section-heading compact-heading question-modal-head">
+            <div className="question-modal-head-copy">
+              <span className="badge-chip question-modal-badge">{text.modalBadge}</span>
+              <h2 id="question-editor-title">
+                {questionModal.index == null ? text.modalAddTitle : `${text.modalEditTitle} ${questionModal.index + 1}`}
+              </h2>
+              <p className="helper-text question-modal-subtitle" id="question-editor-desc">
+                {questionModal.index == null ? text.modalAddDesc : text.modalEditDesc}
+              </p>
+            </div>
+          </div>
+
+          <div className="stack-gap question-modal-body">
+            <label className="form-field">
+              <span className="form-label">{text.questionText}</span>
+              <textarea
+                className="text-area"
+                onChange={(event) => setQuestionModal((current) => (current ? { ...current, text: event.target.value } : current))}
+                value={questionModal.text}
+              />
+              {questionModal.index == null ? <span className="helper-text">{text.batchHint}</span> : null}
+            </label>
+
+            <div className="form-grid two-columns">
+              <label className="form-field">
+                <span className="form-label">{text.questionType}</span>
+                <select
+                  className="select-input"
+                  onChange={(event) =>
+                    setQuestionModal((current) =>
+                      current
+                        ? {
+                            ...current,
+                            questionType: event.target.value as QuestionType,
+                            optionsText: event.target.value === "OPEN" ? "" : current.optionsText,
+                          }
+                        : current,
+                    )
+                  }
+                  value={questionModal.questionType}
+                >
+                  <option value="OPEN">{text.open}</option>
+                  <option value="SINGLE">{text.single}</option>
+                  <option value="MULTI">{text.multi}</option>
+                </select>
+              </label>
+
+              <label className="form-field">
+                <span className="form-label">{text.internalHint}</span>
+                <input
+                  className="text-input"
+                  onChange={(event) => setQuestionModal((current) => (current ? { ...current, aiHint: event.target.value } : current))}
+                  value={questionModal.aiHint}
+                />
+              </label>
             </div>
 
-            <div className="stack-gap question-modal-body">
-              <label className="form-field">
-                <span className="form-label">{text.questionText}</span>
-                <textarea className="text-area" onChange={(event) => setQuestionModal((current) => (current ? { ...current, text: event.target.value } : current))} value={questionModal.text} />
-                {questionModal.index == null ? <span className="helper-text">{text.batchHint}</span> : null}
-              </label>
-
-              <div className="form-grid two-columns">
-                <label className="form-field">
-                  <span className="form-label">{text.questionType}</span>
-                  <select
-                    className="select-input"
-                    onChange={(event) => setQuestionModal((current) => current ? { ...current, questionType: event.target.value as QuestionType, optionsText: event.target.value === "OPEN" ? "" : current.optionsText } : current)}
-                    value={questionModal.questionType}
-                  >
-                    <option value="OPEN">{text.open}</option>
-                    <option value="SINGLE">{text.single}</option>
-                    <option value="MULTI">{text.multi}</option>
-                  </select>
-                </label>
-
-                <label className="form-field">
-                  <span className="form-label">{text.internalHint}</span>
-                  <input className="text-input" onChange={(event) => setQuestionModal((current) => (current ? { ...current, aiHint: event.target.value } : current))} value={questionModal.aiHint} />
-                </label>
+            <label className="form-field">
+              <span className="form-label">{text.questionImage}</span>
+              <div className="upload-row question-modal-upload-row">
+                <input
+                  className="text-input"
+                  onChange={(event) => setQuestionModal((current) => (current ? { ...current, imageUrl: event.target.value } : current))}
+                  placeholder={text.imagePlaceholder}
+                  value={questionModal.imageUrl}
+                />
+                <button className="ghost-button" onClick={() => fileInputRef.current?.click()} type="button">
+                  {uploadingImage ? <Upload size={16} /> : <ImagePlus size={16} />}
+                  {uploadingImage ? text.uploading : text.uploadImage}
+                </button>
+                <input
+                  accept="image/*"
+                  hidden
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) {
+                      void uploadQuestionImage(file);
+                    }
+                    event.target.value = "";
+                  }}
+                  ref={fileInputRef}
+                  type="file"
+                />
               </div>
+              {questionModal.imageUrl ? (
+                <AdaptivePreviewImage
+                  alt={text.previewAlt}
+                  className="question-preview-image"
+                  height={540}
+                  sizes="(max-width: 768px) 90vw, 520px"
+                  src={questionModal.imageUrl}
+                  style={{ height: "auto" }}
+                  width={960}
+                />
+              ) : null}
+            </label>
 
+            {questionModal.questionType !== "OPEN" ? (
               <label className="form-field">
-                <span className="form-label">{text.questionImage}</span>
-                <div className="upload-row question-modal-upload-row">
-                  <input className="text-input" onChange={(event) => setQuestionModal((current) => (current ? { ...current, imageUrl: event.target.value } : current))} placeholder={text.imagePlaceholder} value={questionModal.imageUrl} />
-                  <button className="ghost-button" onClick={() => fileInputRef.current?.click()} type="button">
-                    {uploadingImage ? <Upload size={16} /> : <ImagePlus size={16} />}
-                    {uploadingImage ? text.uploading : text.uploadImage}
-                  </button>
-                  <input
-                    accept="image/*"
-                    hidden
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (file) {
-                        void uploadQuestionImage(file);
-                      }
-                      event.target.value = "";
-                    }}
-                    ref={fileInputRef}
-                    type="file"
-                  />
-                </div>
-                {questionModal.imageUrl ? (
-                  <AdaptivePreviewImage
-                    alt={text.previewAlt}
-                    className="question-preview-image"
-                    height={540}
-                    sizes="(max-width: 768px) 90vw, 520px"
-                    src={questionModal.imageUrl}
-                    style={{ height: "auto" }}
-                    width={960}
-                  />
-                ) : null}
+                <span className="form-label">{text.options}</span>
+                <textarea
+                  className="text-area compact"
+                  onChange={(event) => setQuestionModal((current) => (current ? { ...current, optionsText: event.target.value } : current))}
+                  placeholder={text.optionsPlaceholder}
+                  value={questionModal.optionsText}
+                />
               </label>
+            ) : null}
+          </div>
 
-              {questionModal.questionType !== "OPEN" ? (
-                <label className="form-field">
-                  <span className="form-label">{text.options}</span>
-                  <textarea className="text-area compact" onChange={(event) => setQuestionModal((current) => (current ? { ...current, optionsText: event.target.value } : current))} placeholder={text.optionsPlaceholder} value={questionModal.optionsText} />
-                </label>
+          <div className="editor-footer question-modal-footer">
+            <div className="question-modal-footer-actions">
+              <button className="ghost-button" onClick={() => setQuestionModal(null)} type="button">
+                {text.cancel}
+              </button>
+              {questionModal.index != null ? (
+                <>
+                  <button
+                    className="ghost-button quiet-button"
+                    onClick={() => insertQuestionFromModal("above")}
+                    type="button"
+                  >
+                    {text.insertQuestionAbove}
+                  </button>
+                  <button
+                    className="ghost-button quiet-button"
+                    onClick={() => insertQuestionFromModal("below")}
+                    type="button"
+                  >
+                    {text.insertQuestionBelow}
+                  </button>
+                </>
               ) : null}
             </div>
+            <button className="primary-button" onClick={saveQuestionModal} type="button">
+              {text.saveQuestion}
+            </button>
+          </div>
+        </DialogModal>
+      ) : null}
 
-            <div className="editor-footer question-modal-footer">
-              <button className="ghost-button" onClick={() => setQuestionModal(null)} type="button">{text.cancel}</button>
-              <button className="primary-button" onClick={saveQuestionModal} type="button">{text.saveQuestion}</button>
+      {saveFeedbackModal ? (
+        <DialogModal
+          ariaDescribedBy="save-feedback-desc"
+          ariaLabelledBy="save-feedback-title"
+          className="confirm-delete-modal success-feedback-modal"
+          onClose={() => setSaveFeedbackModal(null)}
+        >
+          <div className="section-heading compact-heading">
+            <div>
+              <span className="badge-chip">
+                {saveFeedbackModal === "published" ? text.publishProject : text.saveDraft}
+              </span>
+              <h2 id="save-feedback-title">
+                {saveFeedbackModal === "published" ? text.publishSuccessModalTitle : text.draftSavedModalTitle}
+              </h2>
+              <p id="save-feedback-desc">
+                {saveFeedbackModal === "published" ? text.publishSuccessModalDesc : text.draftSavedModalDesc}
+              </p>
             </div>
           </div>
+
+          <section className="mini-card stack-gap">
+            <strong className="wrap-anywhere">{form.name.trim() || text.editTitle}</strong>
+            <p className="helper-text wrap-anywhere">
+              {saveFeedbackModal === "published" ? text.publishSuccess : text.draftSuccess}
+            </p>
+          </section>
+
+          <div className="editor-footer confirm-delete-actions">
+            <button className="ghost-button" onClick={() => setSaveFeedbackModal(null)} type="button">
+              {text.continueEditing}
+            </button>
+            {saveFeedbackModal === "published" && form.id ? (
+              <Link className="primary-button" href={`/projects/${form.id}/share`}>
+                {text.openShareManager}
+              </Link>
+            ) : null}
           </div>
-        </ModalPortal>
+        </DialogModal>
       ) : null}
 
       {projectDeleteModal === "blocked" ? (
-        <ModalPortal>
-          <div className="modal-backdrop" onClick={() => setProjectDeleteModal(null)}>
-            <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
-              <div className="section-heading compact-heading">
-                <div>
-                  <span className="badge-chip">{text.blockedDeleteBadge}</span>
-                  <h2>{text.blockedDeleteTitle}</h2>
-                  <p>{text.deleteBlocked}</p>
-                </div>
-              </div>
-
-              <section className="mini-card stack-gap">
-                <strong>{text.activeSessionsCount}</strong>
-                <p className="helper-text">{activeSessionCountState}</p>
-              </section>
-
-              <div className="editor-footer confirm-delete-actions">
-                <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
-                  {text.blockedDeleteAcknowledge}
-                </button>
-              </div>
+        <DialogModal
+          ariaDescribedBy="project-delete-blocked-desc"
+          ariaLabelledBy="project-delete-blocked-title"
+          className="confirm-delete-modal"
+          onClose={() => setProjectDeleteModal(null)}
+        >
+          <div className="section-heading compact-heading">
+            <div>
+              <span className="badge-chip">{text.blockedDeleteBadge}</span>
+              <h2 id="project-delete-blocked-title">{text.blockedDeleteTitle}</h2>
+              <p id="project-delete-blocked-desc">{text.deleteBlocked}</p>
             </div>
           </div>
-        </ModalPortal>
+
+          <section className="mini-card stack-gap">
+            <strong>{text.activeSessionsCount}</strong>
+            <p className="helper-text">{activeSessionCountState}</p>
+          </section>
+
+          <div className="editor-footer confirm-delete-actions">
+            <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
+              {text.blockedDeleteAcknowledge}
+            </button>
+          </div>
+        </DialogModal>
       ) : null}
 
       {projectDeleteModal === "request" ? (
-        <ModalPortal>
-          <div className="modal-backdrop" onClick={() => setProjectDeleteModal(null)}>
-            <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
-              <div className="section-heading compact-heading">
-                <div>
-                  <span className="badge-chip">{text.requestDeleteBadge}</span>
-                  <h2>{text.requestDeleteTitle}</h2>
-                  <p>{text.requestDeleteDesc}</p>
-                </div>
-              </div>
-
-              <section className="mini-card stack-gap">
-                <strong className="wrap-anywhere">{form.name.trim() || text.editTitle}</strong>
-                <p className="helper-text">{text.directDeleteHint}</p>
-              </section>
-
-              <div className="editor-footer confirm-delete-actions">
-                <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
-                  {text.requestDeleteCancel}
-                </button>
-                <button
-                  className="ghost-button danger-ghost"
-                  disabled={deletingProject}
-                  onClick={handleProjectDelete}
-                  type="button"
-                >
-                  <Trash2 size={16} />
-                  {deletingProject ? text.deleteSubmitting : text.requestDeleteConfirm}
-                </button>
-              </div>
+        <DialogModal
+          ariaDescribedBy="project-delete-request-desc"
+          ariaLabelledBy="project-delete-request-title"
+          className="confirm-delete-modal"
+          onClose={() => setProjectDeleteModal(null)}
+        >
+          <div className="section-heading compact-heading">
+            <div>
+              <span className="badge-chip">{text.requestDeleteBadge}</span>
+              <h2 id="project-delete-request-title">{text.requestDeleteTitle}</h2>
+              <p id="project-delete-request-desc">{text.requestDeleteDesc}</p>
             </div>
           </div>
-        </ModalPortal>
+
+          <section className="mini-card stack-gap">
+            <strong className="wrap-anywhere">{form.name.trim() || text.editTitle}</strong>
+            <p className="helper-text">{text.directDeleteHint}</p>
+          </section>
+
+          <div className="editor-footer confirm-delete-actions">
+            <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
+              {text.requestDeleteCancel}
+            </button>
+            <button
+              className="ghost-button danger-ghost"
+              disabled={deletingProject}
+              onClick={handleProjectDelete}
+              type="button"
+            >
+              <Trash2 size={16} />
+              {deletingProject ? text.deleteSubmitting : text.requestDeleteConfirm}
+            </button>
+          </div>
+        </DialogModal>
       ) : null}
 
       {projectDeleteModal === "confirm" ? (
-        <ModalPortal>
-          <div className="modal-backdrop" onClick={() => setProjectDeleteModal(null)}>
-            <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
-              <div className="section-heading compact-heading">
-                <div>
-                  <span className="badge-chip">{text.confirmDeleteBadge}</span>
-                  <h2>{text.confirmDeleteTitle}</h2>
-                  <p>{text.confirmDeleteDesc}</p>
-                </div>
-              </div>
-
-              <section className="mini-card stack-gap">
-                <strong className="wrap-anywhere">{form.name.trim() || text.editTitle}</strong>
-                {deleteRequestPending ? (
-                  <>
-                    {deleteRequestedByNameState ? (
-                      <p className="helper-text wrap-anywhere">{`${text.deleteRequestedBy}：${deleteRequestedByNameState}`}</p>
-                    ) : null}
-                    {deleteRequestedAtText ? (
-                      <p className="helper-text wrap-anywhere">{`${text.deleteRequestedAtLabel}：${deleteRequestedAtText}`}</p>
-                    ) : null}
-                  </>
-                ) : (
-                  <p className="helper-text">{text.directDeleteHint}</p>
-                )}
-              </section>
-
-              <div className="editor-footer confirm-delete-actions">
-                <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
-                  {text.confirmDeleteCancel}
-                </button>
-                <button
-                  className="ghost-button danger-ghost"
-                  disabled={deletingProject}
-                  onClick={handleProjectDelete}
-                  type="button"
-                >
-                  <Trash2 size={16} />
-                  {deletingProject ? text.deleteSubmitting : text.confirmDeleteConfirm}
-                </button>
-              </div>
+        <DialogModal
+          ariaDescribedBy="project-delete-confirm-desc"
+          ariaLabelledBy="project-delete-confirm-title"
+          className="confirm-delete-modal"
+          onClose={() => setProjectDeleteModal(null)}
+        >
+          <div className="section-heading compact-heading">
+            <div>
+              <span className="badge-chip">{text.confirmDeleteBadge}</span>
+              <h2 id="project-delete-confirm-title">{text.confirmDeleteTitle}</h2>
+              <p id="project-delete-confirm-desc">{text.confirmDeleteDesc}</p>
             </div>
           </div>
-        </ModalPortal>
-      ) : null}
 
-      {projectDeleteModal === "withdraw" ? (
-        <ModalPortal>
-          <div className="modal-backdrop" onClick={() => setProjectDeleteModal(null)}>
-            <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
-              <div className="section-heading compact-heading">
-                <div>
-                  <span className="badge-chip">{text.withdrawDeleteBadge}</span>
-                  <h2>{text.withdrawDeleteTitle}</h2>
-                  <p>{text.withdrawDeleteDesc}</p>
-                </div>
-              </div>
-
-              <section className="mini-card stack-gap">
-                <strong className="wrap-anywhere">{form.name.trim() || text.editTitle}</strong>
-                {deleteRequestedAtText ? (
-                  <p className="helper-text wrap-anywhere">{`${text.deleteRequestedAtLabel}：${deleteRequestedAtText}`}</p>
-                ) : null}
-              </section>
-
-              <div className="editor-footer confirm-delete-actions">
-                <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
-                  {text.withdrawDeleteCancel}
-                </button>
-                <button
-                  className="ghost-button"
-                  disabled={deletingProject}
-                  onClick={() => void handleDeleteRequestAction("withdrawDeleteRequest")}
-                  type="button"
-                >
-                  <RotateCcw size={16} />
-                  {deletingProject ? text.deleteSubmitting : text.withdrawDeleteConfirm}
-                </button>
-              </div>
-            </div>
-          </div>
-        </ModalPortal>
-      ) : null}
-
-      {projectDeleteModal === "reject" ? (
-        <ModalPortal>
-          <div className="modal-backdrop" onClick={() => setProjectDeleteModal(null)}>
-            <div className="modal-card confirm-delete-modal" onClick={(event) => event.stopPropagation()}>
-              <div className="section-heading compact-heading">
-                <div>
-                  <span className="badge-chip">{text.rejectDeleteBadge}</span>
-                  <h2>{text.rejectDeleteTitle}</h2>
-                  <p>{text.rejectDeleteDesc}</p>
-                </div>
-              </div>
-
-              <section className="mini-card stack-gap">
-                <strong className="wrap-anywhere">{form.name.trim() || text.editTitle}</strong>
+          <section className="mini-card stack-gap">
+            <strong className="wrap-anywhere">{form.name.trim() || text.editTitle}</strong>
+            {deleteRequestPending ? (
+              <>
                 {deleteRequestedByNameState ? (
                   <p className="helper-text wrap-anywhere">{`${text.deleteRequestedBy}：${deleteRequestedByNameState}`}</p>
                 ) : null}
                 {deleteRequestedAtText ? (
                   <p className="helper-text wrap-anywhere">{`${text.deleteRequestedAtLabel}：${deleteRequestedAtText}`}</p>
                 ) : null}
-              </section>
+              </>
+            ) : (
+              <p className="helper-text">{text.directDeleteHint}</p>
+            )}
+          </section>
 
-              <div className="editor-footer confirm-delete-actions">
-                <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
-                  {text.rejectDeleteCancel}
-                </button>
-                <button
-                  className="ghost-button"
-                  disabled={deletingProject}
-                  onClick={() => void handleDeleteRequestAction("rejectDeleteRequest")}
-                  type="button"
-                >
-                  <RotateCcw size={16} />
-                  {deletingProject ? text.deleteSubmitting : text.rejectDeleteConfirm}
-                </button>
-              </div>
+          <div className="editor-footer confirm-delete-actions">
+            <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
+              {text.confirmDeleteCancel}
+            </button>
+            <button
+              className="ghost-button danger-ghost"
+              disabled={deletingProject}
+              onClick={handleProjectDelete}
+              type="button"
+            >
+              <Trash2 size={16} />
+              {deletingProject ? text.deleteSubmitting : text.confirmDeleteConfirm}
+            </button>
+          </div>
+        </DialogModal>
+      ) : null}
+
+      {projectDeleteModal === "withdraw" ? (
+        <DialogModal
+          ariaDescribedBy="project-delete-withdraw-desc"
+          ariaLabelledBy="project-delete-withdraw-title"
+          className="confirm-delete-modal"
+          onClose={() => setProjectDeleteModal(null)}
+        >
+          <div className="section-heading compact-heading">
+            <div>
+              <span className="badge-chip">{text.withdrawDeleteBadge}</span>
+              <h2 id="project-delete-withdraw-title">{text.withdrawDeleteTitle}</h2>
+              <p id="project-delete-withdraw-desc">{text.withdrawDeleteDesc}</p>
             </div>
           </div>
-        </ModalPortal>
+
+          <section className="mini-card stack-gap">
+            <strong className="wrap-anywhere">{form.name.trim() || text.editTitle}</strong>
+            {deleteRequestedAtText ? (
+              <p className="helper-text wrap-anywhere">{`${text.deleteRequestedAtLabel}：${deleteRequestedAtText}`}</p>
+            ) : null}
+          </section>
+
+          <div className="editor-footer confirm-delete-actions">
+            <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
+              {text.withdrawDeleteCancel}
+            </button>
+            <button
+              className="ghost-button"
+              disabled={deletingProject}
+              onClick={() => void handleDeleteRequestAction("withdrawDeleteRequest")}
+              type="button"
+            >
+              <RotateCcw size={16} />
+              {deletingProject ? text.deleteSubmitting : text.withdrawDeleteConfirm}
+            </button>
+          </div>
+        </DialogModal>
+      ) : null}
+
+      {projectDeleteModal === "reject" ? (
+        <DialogModal
+          ariaDescribedBy="project-delete-reject-desc"
+          ariaLabelledBy="project-delete-reject-title"
+          className="confirm-delete-modal"
+          onClose={() => setProjectDeleteModal(null)}
+        >
+          <div className="section-heading compact-heading">
+            <div>
+              <span className="badge-chip">{text.rejectDeleteBadge}</span>
+              <h2 id="project-delete-reject-title">{text.rejectDeleteTitle}</h2>
+              <p id="project-delete-reject-desc">{text.rejectDeleteDesc}</p>
+            </div>
+          </div>
+
+          <section className="mini-card stack-gap">
+            <strong className="wrap-anywhere">{form.name.trim() || text.editTitle}</strong>
+            {deleteRequestedByNameState ? (
+              <p className="helper-text wrap-anywhere">{`${text.deleteRequestedBy}：${deleteRequestedByNameState}`}</p>
+            ) : null}
+            {deleteRequestedAtText ? (
+              <p className="helper-text wrap-anywhere">{`${text.deleteRequestedAtLabel}：${deleteRequestedAtText}`}</p>
+            ) : null}
+          </section>
+
+          <div className="editor-footer confirm-delete-actions">
+            <button className="ghost-button" onClick={() => setProjectDeleteModal(null)} type="button">
+              {text.rejectDeleteCancel}
+            </button>
+            <button
+              className="ghost-button"
+              disabled={deletingProject}
+              onClick={() => void handleDeleteRequestAction("rejectDeleteRequest")}
+              type="button"
+            >
+              <RotateCcw size={16} />
+              {deletingProject ? text.deleteSubmitting : text.rejectDeleteConfirm}
+            </button>
+          </div>
+        </DialogModal>
       ) : null}
     </div>
   );

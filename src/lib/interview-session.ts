@@ -11,6 +11,7 @@ export async function serializeInterviewSessionByToken(publicToken: string) {
     publicToken: session.publicToken,
     status: session.status,
     respondentName: session.respondentName,
+    respondentIp: session.respondentIp,
     respondentMeta: safeJsonParse<Record<string, string>>(session.respondentMetaJson, {}),
     currentQuestionIndex: session.currentQuestionIndex,
     currentPromptText: session.currentPromptText,

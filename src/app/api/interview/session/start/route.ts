@@ -6,6 +6,7 @@ import { rewriteMainQuestion } from "@/lib/ai";
 import { serializeInterviewSessionByToken } from "@/lib/interview-session";
 import { prisma } from "@/lib/prisma";
 import { getShareLinkByCode, isShareLinkAvailable } from "@/lib/project-data";
+import { extractClientIp } from "@/lib/request-ip";
 import { startSessionSchema } from "@/lib/validators";
 
 export async function POST(request: NextRequest) {
@@ -45,6 +46,7 @@ export async function POST(request: NextRequest) {
         shareLinkId: shareLink.id,
         publicToken: nanoid(24),
         respondentName: parsed.data.respondentName?.trim() || null,
+        respondentIp: extractClientIp(request),
         respondentMetaJson: JSON.stringify(parsed.data.respondentMeta ?? {}),
         currentQuestionIndex: 0,
         currentPromptText: firstPromptText,

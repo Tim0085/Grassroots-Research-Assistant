@@ -13,6 +13,7 @@ const sessionFixture: SessionExportSource = {
   publicToken: "TOKEN/001",
   status: "COMPLETED",
   respondentName: "张三",
+  respondentIp: "203.0.113.7",
   respondentMeta: {
     村庄: "东风村",
     年龄: "46",
@@ -51,6 +52,7 @@ describe("session export helpers", () => {
     expect(payload.projectName).toBe("基层调研项目");
     expect(payload.sessionId).toBe("session-1");
     expect(payload.publicToken).toBe("TOKEN/001");
+    expect(payload.respondentIp).toBe("203.0.113.7");
     expect(payload.durationMinutes).toBe(13);
     expect(payload.turns).toHaveLength(2);
     expect(payload.turns[0].index).toBe(1);
@@ -67,14 +69,15 @@ describe("session export helpers", () => {
     const workbookData = buildSessionExportWorkbookData(payload);
 
     expect(workbookData.sessionRows).toHaveLength(1);
-    expect(workbookData.sessionRows[0]["会话Token"]).toBe("TOKEN/001");
-    expect(workbookData.sessionRows[0]["轮次"]).toBe(2);
+    expect(workbookData.sessionRows[0].会话Token).toBe("TOKEN/001");
+    expect(workbookData.sessionRows[0].IP地址).toBe("203.0.113.7");
+    expect(workbookData.sessionRows[0].轮次).toBe(2);
     expect(workbookData.respondentRows).toEqual([
       { 字段: "村庄", 内容: "东风村" },
       { 字段: "年龄", 内容: "46" },
     ]);
-    expect(workbookData.turnRows[0]["提问类型"]).toBe("主问题");
-    expect(workbookData.turnRows[1]["提问类型"]).toBe("AI 追问");
+    expect(workbookData.turnRows[0].提问类型).toBe("主问题");
+    expect(workbookData.turnRows[1].提问类型).toBe("AI 追问");
   });
 
   it("handles empty respondent meta and unfinished sessions", () => {
@@ -85,6 +88,7 @@ describe("session export helpers", () => {
         ...sessionFixture,
         status: "ACTIVE",
         respondentName: null,
+        respondentIp: null,
         respondentMeta: {},
         endedAt: null,
       },
@@ -92,14 +96,16 @@ describe("session export helpers", () => {
     const workbookData = buildSessionExportWorkbookData(payload);
 
     expect(payload.respondentName).toBe("匿名受访者");
+    expect(payload.respondentIp).toBeNull();
     expect(payload.durationMinutes).toBeNull();
     expect(workbookData.respondentRows).toEqual([{ 字段: "状态", 内容: "未填写" }]);
     expect(workbookData.sessionRows[0]["时长（分钟）"]).toBe("-");
+    expect(workbookData.sessionRows[0].IP地址).toBe("");
   });
 
   it("sanitizes export filenames", () => {
-    expect(sanitizeFilenameSegment('  乡村/调研:*项目  ', 'fallback')).toBe('乡村-调研-项目');
-    expect(buildSessionExportFilename('基层 研究', 'TOKEN:01', 'xlsx')).toBe('基层-研究-session-TOKEN-01.xlsx');
+    expect(sanitizeFilenameSegment("  乡村/调研:*项目  ", "fallback")).toBe("乡村-调研-项目");
+    expect(buildSessionExportFilename("基层 研究", "TOKEN:01", "xlsx")).toBe("基层-研究-session-TOKEN-01.xlsx");
   });
 
   it("calculates duration minutes safely", () => {

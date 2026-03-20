@@ -7,11 +7,16 @@ import { safeJsonParse } from "@/lib/utils";
 
 type ProjectDetailPageProps = {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ flash?: string | string[] }>;
 };
 
-export default async function ProjectDetailPage({ params }: ProjectDetailPageProps) {
+export default async function ProjectDetailPage({ params, searchParams }: ProjectDetailPageProps) {
   const user = await requireUser();
   const { id } = await params;
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const flashValue = Array.isArray(resolvedSearchParams?.flash)
+    ? resolvedSearchParams?.flash[0]
+    : resolvedSearchParams?.flash;
   const project = await getProjectDetail(user, id);
 
   if (!project) {
@@ -65,10 +70,18 @@ export default async function ProjectDetailPage({ params }: ProjectDetailPagePro
       }
       projectId={project.id}
       projectName={project.name}
+      initialSuccessFlash={
+        flashValue === "draft-saved"
+          ? "draft-saved"
+          : flashValue === "project-published"
+            ? "project-published"
+            : null
+      }
       sessions={project.sessions.map((session) => ({
         id: session.id,
         publicToken: session.publicToken,
         respondentName: session.respondentName,
+        respondentIp: session.respondentIp,
         respondentMeta: safeJsonParse<Record<string, string>>(session.respondentMetaJson, {}),
         status: session.status,
         startedAt: session.startedAt.toISOString(),

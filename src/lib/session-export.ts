@@ -11,6 +11,7 @@ export type SessionExportSource = {
   publicToken: string;
   status: "ACTIVE" | "COMPLETED" | "ABANDONED";
   respondentName: string | null;
+  respondentIp: string | null;
   respondentMeta: Record<string, string>;
   startedAt: string;
   endedAt: string | null;
@@ -26,6 +27,7 @@ export type SessionExportPayload = {
   publicToken: string;
   status: SessionExportSource["status"];
   respondentName: string;
+  respondentIp: string | null;
   respondentMeta: Record<string, string>;
   startedAt: string;
   endedAt: string | null;
@@ -46,6 +48,7 @@ export type SessionExportSummaryRow = {
   会话Token: string;
   状态: string;
   受访者: string;
+  IP地址: string;
   开始时间: string;
   结束时间: string;
   "时长（分钟）": number | string;
@@ -130,6 +133,7 @@ export function buildSessionExportPayload(input: {
     publicToken: session.publicToken,
     status: session.status,
     respondentName: session.respondentName?.trim() || "匿名受访者",
+    respondentIp: session.respondentIp ?? null,
     respondentMeta: session.respondentMeta,
     startedAt: session.startedAt,
     endedAt: session.endedAt,
@@ -153,6 +157,7 @@ export function buildSessionExportWorkbookData(payload: SessionExportPayload): S
       会话Token: payload.publicToken,
       状态: formatSessionStatus(payload.status),
       受访者: payload.respondentName,
+      IP地址: payload.respondentIp ?? "",
       开始时间: payload.startedAt,
       结束时间: payload.endedAt ?? "-",
       "时长（分钟）": payload.durationMinutes ?? "-",

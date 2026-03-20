@@ -42,6 +42,7 @@ export async function GET(request: NextRequest, { params }: ExportRouteProps) {
       会话Token: session.publicToken,
       状态: session.status,
       受访者: session.respondentName ?? "匿名",
+      IP地址: session.respondentIp ?? "",
       基础信息: session.respondentMetaJson ?? "{}",
       开始时间: session.startedAt.toISOString(),
       结束时间: session.endedAt?.toISOString() ?? "",
