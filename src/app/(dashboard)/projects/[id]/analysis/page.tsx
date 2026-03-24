@@ -212,7 +212,9 @@ export default async function ProjectAnalysisPage({ params }: AnalysisPageProps)
               );
             })
           ) : (
-            <div className="empty-state-panel">{text.empty}</div>
+            <div className="empty-state-panel">
+              <p>{text.empty}</p>
+            </div>
           )}
         </div>
       </section>

@@ -1,9 +1,25 @@
-﻿import { IntegrationProvider, type ProjectQuestion } from "@prisma/client";
+import { IntegrationProvider, type ProjectQuestion } from "@prisma/client";
 import { parseDoubaoJsonResponse } from "./doubao-json";
-import { stabilizeFollowUpDecision, type AnswerHistory } from "./follow-up-decision";
+import {
+  stabilizeFollowUpDecision,
+  stabilizeFollowUpDecisionWithMeta,
+  type AnswerHistory,
+} from "./follow-up-decision";
 import { getRuntimeIntegrationConfig } from "@/lib/integrations";
 import type { FollowUpDecision } from "@/lib/interview-engine";
 import { normalizeInterviewerPrompt } from "@/lib/interviewer-prompt";
+
+const LIVE_REWRITE_TIMEOUT_MS = 5_800;
+const LIVE_FOLLOW_UP_TIMEOUT_MS = 5_800;
+const ASYNC_SUMMARY_TIMEOUT_MS = 12_000;
+
+const LIVE_OBJECTIVE_LIMIT = 220;
+const LIVE_BACKGROUND_LIMIT = 720;
+const LIVE_INTERVIEWER_PROMPT_LIMIT = 720;
+const LIVE_AI_HINT_LIMIT = 260;
+const LIVE_QUESTION_LIMIT = 240;
+const LIVE_ASKED_PROMPT_LIMIT = 160;
+const LIVE_ANSWER_LIMIT = 260;
 
 type SessionAnalysis = {
   summary: string;
@@ -16,12 +32,70 @@ type SessionAnalysis = {
   quotes: string[];
 };
 
-type RewriteMainQuestionResult = {
+type RewriteMainQuestionPayload = {
   rewrittenQuestion: string;
   reason?: string;
 };
 
+type FollowUpDecisionPayload = Pick<FollowUpDecision, "shouldFollowUp" | "followUpQuestion"> &
+  Partial<Pick<FollowUpDecision, "summary" | "tags" | "reason">>;
+
 type DoubaoStage = "rewriteMainQuestion" | "decideFollowUp" | "summarizeSession";
+type AiRequestErrorKind = "unavailable" | "timeout" | "error";
+
+export type LiveAiProvider = "DOUBAO" | "fallback";
+export type LiveRewriteSource = "model" | "fallback";
+export type LiveFollowUpSource = "model" | "fallback-timeout" | "fallback-unavailable" | "fallback-guardrail";
+
+export type RewriteMainQuestionOutput = {
+  rewrittenQuestion: string;
+  provider: LiveAiProvider;
+  source: LiveRewriteSource;
+  warning: string | null;
+};
+
+export type DecideFollowUpOutput = {
+  decision: FollowUpDecision;
+  provider: LiveAiProvider;
+  source: LiveFollowUpSource;
+  warning: string | null;
+};
+
+class AiRequestError extends Error {
+  constructor(
+    readonly stage: DoubaoStage,
+    readonly kind: AiRequestErrorKind,
+    message: string,
+  ) {
+    super(message);
+    this.name = "AiRequestError";
+  }
+}
+
+function clipText(value: string | null | undefined, limit: number) {
+  return value?.trim().slice(0, limit) ?? "";
+}
+
+function buildLiveHistory(history: AnswerHistory[], limit = 2) {
+  return history.slice(-limit).map((item) => ({
+    askedPrompt: clipText(item.askedPrompt, LIVE_ASKED_PROMPT_LIMIT),
+    answerText: clipText(item.answerText, LIVE_ANSWER_LIMIT),
+  }));
+}
+
+function buildLiveProjectContext(input: {
+  objective: string;
+  background: string;
+  interviewerPrompt: string;
+  aiHint?: string | null;
+}) {
+  return {
+    objective: clipText(input.objective, LIVE_OBJECTIVE_LIMIT),
+    background: clipText(input.background, LIVE_BACKGROUND_LIMIT),
+    interviewerPrompt: clipText(normalizeInterviewerPrompt(input.interviewerPrompt), LIVE_INTERVIEWER_PROMPT_LIMIT),
+    aiHint: clipText(input.aiHint, LIVE_AI_HINT_LIMIT) || null,
+  };
+}
 
 function extractTags(text: string) {
   const matches = text
@@ -42,11 +116,26 @@ function stringifyError(error: unknown) {
 }
 
 function logAiFailure(stage: DoubaoStage, error: unknown) {
-  if (process.env.NODE_ENV === "production") {
-    return;
+  console.warn(`[ai:${stage}] ${stringifyError(error)}`);
+}
+
+function isAbortLikeError(error: unknown) {
+  return (
+    (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) ||
+    stringifyError(error).toLowerCase().includes("aborted")
+  );
+}
+
+function normalizeRequestError(stage: DoubaoStage, error: unknown) {
+  if (error instanceof AiRequestError) {
+    return error;
   }
 
-  console.warn(`[ai:${stage}] ${stringifyError(error)}`);
+  if (isAbortLikeError(error)) {
+    return new AiRequestError(stage, "timeout", `[${stage}] request timed out`);
+  }
+
+  return new AiRequestError(stage, "error", `[${stage}] ${stringifyError(error)}`);
 }
 
 async function requestDoubao<T extends object>(
@@ -63,30 +152,36 @@ async function requestDoubao<T extends object>(
     !config.modelOrEndpoint ||
     !config.apiKey
   ) {
-    return null;
+    throw new AiRequestError(stage, "unavailable", `[${stage}] Doubao runtime unavailable`);
   }
 
-  const response = await fetch(`${config.baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${config.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: config.modelOrEndpoint,
-      temperature: options?.temperature ?? 0.3,
-      max_tokens: options?.maxTokens ?? 256,
-      messages,
-    }),
-    signal: AbortSignal.timeout(
-      options?.timeoutMs ??
-        (stage === "rewriteMainQuestion"
-          ? 45000
-          : stage === "decideFollowUp"
-            ? 30000
-            : 40000),
-    ),
-  });
+  let response: Response;
+
+  try {
+    response = await fetch(`${config.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${config.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: config.modelOrEndpoint,
+        temperature: options?.temperature ?? 0.3,
+        max_tokens: options?.maxTokens ?? 256,
+        messages,
+      }),
+      signal: AbortSignal.timeout(
+        options?.timeoutMs ??
+          (stage === "rewriteMainQuestion"
+            ? LIVE_REWRITE_TIMEOUT_MS
+            : stage === "decideFollowUp"
+              ? LIVE_FOLLOW_UP_TIMEOUT_MS
+              : ASYNC_SUMMARY_TIMEOUT_MS),
+      ),
+    });
+  } catch (error) {
+    throw normalizeRequestError(stage, error);
+  }
 
   if (!response.ok) {
     const responseText = await response.text();
@@ -95,11 +190,9 @@ async function requestDoubao<T extends object>(
     try {
       const parsed = JSON.parse(responseText) as { error?: { message?: string } };
       detail = parsed.error?.message?.trim() || detail;
-    } catch {
-      detail = responseText.trim();
-    }
+    } catch {}
 
-    throw new Error(`[${stage}] HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
+    throw new AiRequestError(stage, "error", `[${stage}] HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
   }
 
   const data = (await response.json()) as {
@@ -112,10 +205,14 @@ async function requestDoubao<T extends object>(
 
   const content = data.choices?.[0]?.message?.content;
   if (!content) {
-    throw new Error(`[${stage}] Empty response content`);
+    throw new AiRequestError(stage, "error", `[${stage}] Empty response content`);
   }
 
-  return parseDoubaoJsonResponse<T>(content);
+  try {
+    return parseDoubaoJsonResponse<T>(content);
+  } catch (error) {
+    throw new AiRequestError(stage, "error", `[${stage}] ${stringifyError(error)}`);
+  }
 }
 
 export async function rewriteMainQuestion(input: {
@@ -125,46 +222,60 @@ export async function rewriteMainQuestion(input: {
   originalQuestion: string;
   questionIndex: number;
   history: AnswerHistory[];
-}) {
-  const interviewerPrompt = normalizeInterviewerPrompt(input.interviewerPrompt);
-  const recentHistory = input.history.slice(-2).map((item) => ({
-    askedPrompt: item.askedPrompt.slice(0, 120),
-    answerText: item.answerText.slice(0, 180),
-  }));
+  aiHint?: string | null;
+}): Promise<RewriteMainQuestionOutput> {
+  const projectContext = buildLiveProjectContext(input);
+  const recentHistory = buildLiveHistory(input.history, 2);
 
   try {
-    const result = await requestDoubao<RewriteMainQuestionResult>(
+    const result = await requestDoubao<RewriteMainQuestionPayload>(
       "rewriteMainQuestion",
       [
         {
           role: "system",
           content:
-            "你是一名社会调查访谈主持人。请把研究员配置的原始主问题改写成适合直接对受访者展示的自然提问。优先使用 1 到 2 句短句，不要写成长串并列句；如果一句里有两个层次，优先拆成两句。只允许调整语气、称呼、过渡和上下文承接，不能改变原问题核心意图，不能新增主题，不能跳题，不能改变顺序。不要把研究背景、项目说明、系统提示词、内部流程或测试信息原样说给受访者。如果原题已经足够自然，可以返回与原题接近的表达。请只输出 JSON 对象，不要输出 Markdown 代码块，不要补充解释。只返回一个字段：rewrittenQuestion(string)。",
+            "你只负责把原始主问题改写成最终展示给受访者的自然提问。请优先遵循 projectBackground、interviewerStyle 和 aiHint 里的访谈风格，但不能改变原问题的核心意图、顺序和研究范围。允许补少量自然承接，让语气更像真人主持人；不要机械复述系统说明，不要输出研究备注，不要写成长串并列句。只输出 JSON 对象，不要输出 Markdown。字段只允许包含 rewrittenQuestion(string)。",
         },
         {
           role: "user",
           content: JSON.stringify({
-            researchObjective: input.objective.slice(0, 240),
-            researchBackground: input.background.slice(0, 240),
-            interviewerStyle: interviewerPrompt.slice(0, 320),
-            originalQuestion: input.originalQuestion,
+            projectObjective: projectContext.objective,
+            projectBackground: projectContext.background,
+            interviewerStyle: projectContext.interviewerPrompt,
+            aiHint: projectContext.aiHint,
+            originalQuestion: clipText(input.originalQuestion, LIVE_QUESTION_LIMIT),
             questionIndex: input.questionIndex + 1,
             recentContext: recentHistory,
           }),
         },
       ],
-      { maxTokens: 96, temperature: 0.3, timeoutMs: 45000 },
+      { maxTokens: 120, temperature: 0.35, timeoutMs: LIVE_REWRITE_TIMEOUT_MS },
     );
 
     const rewritten = result?.rewrittenQuestion?.trim();
     if (!rewritten) {
-      return input.originalQuestion;
+      return {
+        rewrittenQuestion: input.originalQuestion,
+        provider: "fallback",
+        source: "fallback",
+        warning: "[rewriteMainQuestion] Empty rewrittenQuestion",
+      };
     }
 
-    return rewritten;
+    return {
+      rewrittenQuestion: rewritten,
+      provider: "DOUBAO",
+      source: "model",
+      warning: null,
+    };
   } catch (error) {
     logAiFailure("rewriteMainQuestion", error);
-    return input.originalQuestion;
+    return {
+      rewrittenQuestion: input.originalQuestion,
+      provider: "fallback",
+      source: "fallback",
+      warning: stringifyError(error),
+    };
   }
 }
 
@@ -176,54 +287,79 @@ export async function decideFollowUp(input: {
   history: AnswerHistory[];
   maxFollowUps: number;
   aiHint?: string | null;
-}) {
-  const recentHistory = input.history.slice(-4).map((item) => ({
-    askedPrompt: item.askedPrompt.slice(0, 160),
-    answerText: item.answerText.slice(0, 320),
-  }));
+}): Promise<DecideFollowUpOutput> {
+  const recentHistory = buildLiveHistory(input.history, 3);
+  const projectContext = buildLiveProjectContext(input);
 
   try {
-    const result = await requestDoubao<FollowUpDecision>(
+    const result = await requestDoubao<FollowUpDecisionPayload>(
       "decideFollowUp",
       [
         {
           role: "system",
           content:
-            "你是一名社会调查访谈助手。请根据研究背景、提问风格、当前主问题与历史回答，判断是否需要继续追问。追问问题优先使用短句，不要一口气堆很多并列成分；如果需要举例，也尽量拆成更自然的两句。如果回答明显过短、敷衍、拒答、含糊不清，或只给出“有/没有/不知道/不清楚/不方便说/还行/一般”等低信息量内容，并且还没达到追问上限，通常应继续追问。请只输出 JSON 对象，不要输出 Markdown 代码块，不要补充解释。字段必须包含 shouldFollowUp(boolean)、followUpQuestion(string|null)、summary(string)、tags(string[])、reason(string)。当回答已经充分时，shouldFollowUp 必须为 false。",
+            "你只负责判断当前回答是否还需要继续追问，并在必要时生成一句自然追问。请优先遵循 projectBackground、interviewerStyle 和 aiHint 里的主持风格。只有在回答明显过短、拒答、含糊不清，或缺少关键细节时才继续追问；回答已经充分时，直接进入下一题。追问要像真人主持人顺着聊天往下问，避免机械引用整句原题，避免模板腔。只输出 JSON 对象，不要输出 Markdown。字段只允许包含 shouldFollowUp(boolean) 和 followUpQuestion(string|null)。",
         },
         {
           role: "user",
           content: JSON.stringify({
-            objective: input.objective.slice(0, 240),
-            background: input.background.slice(0, 280),
-            interviewerPrompt: normalizeInterviewerPrompt(input.interviewerPrompt),
-            currentQuestion: input.currentQuestion,
-            history: recentHistory,
+            projectObjective: projectContext.objective,
+            projectBackground: projectContext.background,
+            interviewerStyle: projectContext.interviewerPrompt,
+            aiHint: projectContext.aiHint,
+            currentQuestion: clipText(input.currentQuestion, LIVE_QUESTION_LIMIT),
+            recentContext: recentHistory,
             maxFollowUps: input.maxFollowUps,
-            aiHint: input.aiHint?.slice(0, 240) ?? null,
           }),
         },
       ],
-      { maxTokens: 180, temperature: 0.3, timeoutMs: 30000 },
+      { maxTokens: 120, temperature: 0.35, timeoutMs: LIVE_FOLLOW_UP_TIMEOUT_MS },
     );
 
-    if (result) {
-      return stabilizeFollowUpDecision({
-        question: input.currentQuestion,
-        history: input.history,
-        maxFollowUps: input.maxFollowUps,
-        decision: result,
-      });
+    const stabilized = stabilizeFollowUpDecisionWithMeta({
+      question: input.currentQuestion,
+      history: input.history,
+      maxFollowUps: input.maxFollowUps,
+      decision: result,
+    });
+
+    if (stabilized.source === "model") {
+      return {
+        decision: stabilized.decision,
+        provider: "DOUBAO",
+        source: "model",
+        warning: null,
+      };
     }
+
+    return {
+      decision: stabilized.decision,
+      provider: "fallback",
+      source: "fallback-guardrail",
+      warning: "[decideFollowUp] Model output required local guardrail adjustment",
+    };
   } catch (error) {
     logAiFailure("decideFollowUp", error);
-  }
 
-  return stabilizeFollowUpDecision({
-    question: input.currentQuestion,
-    history: input.history,
-    maxFollowUps: input.maxFollowUps,
-  });
+    const normalizedError = normalizeRequestError("decideFollowUp", error);
+    const fallbackDecision = stabilizeFollowUpDecision({
+      question: input.currentQuestion,
+      history: input.history,
+      maxFollowUps: input.maxFollowUps,
+    });
+
+    return {
+      decision: fallbackDecision,
+      provider: "fallback",
+      source:
+        normalizedError.kind === "timeout"
+          ? "fallback-timeout"
+          : normalizedError.kind === "unavailable"
+            ? "fallback-unavailable"
+            : "fallback-guardrail",
+      warning: normalizedError.message,
+    };
+  }
 }
 
 export async function summarizeSession(input: {
@@ -264,19 +400,17 @@ export async function summarizeSession(input: {
           }),
         },
       ],
-      { maxTokens: 600, temperature: 0.2 },
+      { maxTokens: 600, temperature: 0.2, timeoutMs: ASYNC_SUMMARY_TIMEOUT_MS },
     );
 
-    if (result) {
-      return {
-        summary: result.summary,
-        questionSummaries: result.questionSummaries?.length ? result.questionSummaries : grouped,
-        tags: Array.isArray(result.tags) ? result.tags.slice(0, 10) : extractTags(fullText),
-        quotes: Array.isArray(result.quotes)
-          ? result.quotes.filter(Boolean).slice(0, 3)
-          : input.turns.map((item) => item.answerText).filter(Boolean).slice(0, 3),
-      };
-    }
+    return {
+      summary: result.summary,
+      questionSummaries: result.questionSummaries?.length ? result.questionSummaries : grouped,
+      tags: Array.isArray(result.tags) ? result.tags.slice(0, 10) : extractTags(fullText),
+      quotes: Array.isArray(result.quotes)
+        ? result.quotes.filter(Boolean).slice(0, 3)
+        : input.turns.map((item) => item.answerText).filter(Boolean).slice(0, 3),
+    };
   } catch (error) {
     logAiFailure("summarizeSession", error);
   }
@@ -288,5 +422,3 @@ export async function summarizeSession(input: {
     quotes: input.turns.map((item) => item.answerText).filter(Boolean).slice(0, 3),
   };
 }
-
-

@@ -1,13 +1,17 @@
 import { PromptType, SessionStatus } from "@prisma/client";
 import { NextRequest } from "next/server";
-import { decideFollowUp, rewriteMainQuestion, summarizeSession } from "@/lib/ai";
+import { decideFollowUp, rewriteMainQuestion } from "@/lib/ai";
 import { jsonError, jsonOk } from "@/lib/http";
 import { advanceInterview } from "@/lib/interview-engine";
 import { serializeInterviewSessionByToken } from "@/lib/interview-session";
+import { createLiveRequestTrace } from "@/lib/live-trace";
 import { prisma } from "@/lib/prisma";
+import { queueCompletedSessionSummary } from "@/lib/session-summary-job";
 import { submitTurnSchema } from "@/lib/validators";
 
 export async function POST(request: NextRequest) {
+  const trace = createLiveRequestTrace("submit");
+
   try {
     const body = await request.json();
     const parsed = submitTurnSchema.safeParse(body);
@@ -16,32 +20,61 @@ export async function POST(request: NextRequest) {
       return jsonError(parsed.error.issues[0]?.message ?? "参数有误");
     }
 
-    const session = await prisma.interviewSession.findUnique({
-      where: { publicToken: parsed.data.sessionToken },
-      include: {
-        project: {
-          include: {
-            questions: { orderBy: { order: "asc" } },
+    const session = await trace.measure("sessionRead", () =>
+      prisma.interviewSession.findUnique({
+        where: { publicToken: parsed.data.sessionToken },
+        include: {
+          project: {
+            select: {
+              id: true,
+              name: true,
+              objective: true,
+              background: true,
+              interviewerPrompt: true,
+              closingText: true,
+              maxFollowUpsPerQuestion: true,
+              questions: {
+                orderBy: { order: "asc" },
+                select: {
+                  order: true,
+                  text: true,
+                  questionType: true,
+                  aiHint: true,
+                },
+              },
+            },
           },
         },
-        turns: { orderBy: { createdAt: "asc" } },
-      },
-    });
+      }),
+    );
 
     if (!session) {
       return jsonError("会话不存在", 404);
     }
+
     if (session.status !== SessionStatus.ACTIVE) {
       return jsonError("当前会话已结束", 400);
     }
 
-    if (parsed.data.audioAssetId) {
-      const asset = await prisma.audioAsset.findUnique({
-        where: { id: parsed.data.audioAssetId },
-      });
+    let audioAssetFilePath: string | null = null;
+    const audioAssetId = parsed.data.audioAssetId?.trim() || null;
+
+    if (audioAssetId) {
+      const asset = await trace.measure("audioAssetRead", () =>
+        prisma.audioAsset.findUnique({
+          where: { id: audioAssetId },
+          select: {
+            sessionId: true,
+            filePath: true,
+          },
+        }),
+      );
+
       if (!asset || asset.sessionId !== session.id) {
         return jsonError("语音文件无效", 400);
       }
+
+      audioAssetFilePath = asset.filePath;
     }
 
     const currentQuestion = session.project.questions[session.currentQuestionIndex];
@@ -58,47 +91,94 @@ export async function POST(request: NextRequest) {
       return jsonError("回答不能为空");
     }
 
-    const newTurn = await prisma.interviewTurn.create({
-      data: {
-        sessionId: session.id,
-        questionIndex: session.currentQuestionIndex,
-        askedPrompt: session.currentPromptText,
-        promptType: session.currentPromptType,
-        answerText,
-        audioAssetId: currentQuestion.questionType === "OPEN" ? parsed.data.audioAssetId ?? null : null,
-      },
-    });
+    const existingCurrentQuestionTurns =
+      currentQuestion.questionType === "OPEN"
+        ? await trace.measure("currentQuestionTurnsRead", () =>
+            prisma.interviewTurn.findMany({
+              where: {
+                sessionId: session.id,
+                questionIndex: session.currentQuestionIndex,
+              },
+              orderBy: { createdAt: "asc" },
+              select: {
+                askedPrompt: true,
+                answerText: true,
+              },
+            }),
+          )
+        : [];
 
-    const turnsForCurrentQuestion = [...session.turns, newTurn]
-      .filter((turn) => turn.questionIndex === session.currentQuestionIndex)
-      .map((turn) => ({
-        askedPrompt: turn.askedPrompt,
-        answerText: turn.answerText,
-      }));
+    const newTurn = await trace.measure("turnCreate", () =>
+      prisma.interviewTurn.create({
+        data: {
+          sessionId: session.id,
+          questionIndex: session.currentQuestionIndex,
+          askedPrompt: session.currentPromptText,
+          promptType: session.currentPromptType,
+          answerText,
+          audioAssetId: currentQuestion.questionType === "OPEN" ? audioAssetId : null,
+        },
+      }),
+    );
+
+    const turnsForCurrentQuestion = [
+      ...existingCurrentQuestionTurns,
+      {
+        askedPrompt: session.currentPromptText,
+        answerText,
+      },
+    ];
+
+    const nextQuestion = session.project.questions[session.currentQuestionIndex + 1] ?? null;
+    let prefetchedNextMainQuestionPromise: Promise<Awaited<ReturnType<typeof rewriteMainQuestion>>> | null = null;
+    let prefetchedNextMainQuestionStartedAt = 0;
+
+    if (currentQuestion.questionType === "OPEN" && nextQuestion) {
+      prefetchedNextMainQuestionStartedAt = performance.now();
+      prefetchedNextMainQuestionPromise = rewriteMainQuestion({
+        objective: session.project.objective,
+        background: session.project.background,
+        interviewerPrompt: session.project.interviewerPrompt,
+        originalQuestion: nextQuestion.text,
+        questionIndex: nextQuestion.order,
+        history: turnsForCurrentQuestion,
+        aiHint: nextQuestion.aiHint,
+      });
+    }
 
     const canAskAnotherFollowUp =
       currentQuestion.questionType === "OPEN" &&
       session.project.maxFollowUpsPerQuestion > session.currentFollowUpCount;
 
-    const decision = canAskAnotherFollowUp
-      ? await decideFollowUp({
-          objective: session.project.objective,
-          background: session.project.background,
-          currentQuestion: currentQuestion.text,
-          history: turnsForCurrentQuestion,
-          maxFollowUps: session.project.maxFollowUpsPerQuestion,
-          interviewerPrompt: session.project.interviewerPrompt,
-          aiHint: currentQuestion.aiHint,
-        })
+    const followUpResult = canAskAnotherFollowUp
+      ? await trace.measure("decideFollowUp", () =>
+          decideFollowUp({
+            objective: session.project.objective,
+            background: session.project.background,
+            currentQuestion: currentQuestion.text,
+            history: turnsForCurrentQuestion,
+            maxFollowUps: session.project.maxFollowUpsPerQuestion,
+            interviewerPrompt: session.project.interviewerPrompt,
+            aiHint: currentQuestion.aiHint,
+          }),
+        )
       : {
-          shouldFollowUp: false,
-          followUpQuestion: null,
-          summary: answerText,
-          tags: currentQuestion.questionType === "OPEN" ? [] : parsed.data.selectedOptions,
-          reason: currentQuestion.questionType === "OPEN"
-            ? "当前题目已达到追问上限，直接进入下一题。"
-            : "选项题默认不触发 AI 追问。",
+          decision: {
+            shouldFollowUp: false,
+            followUpQuestion: null,
+            summary: answerText,
+            tags: currentQuestion.questionType === "OPEN" ? [] : parsed.data.selectedOptions,
+            reason:
+              currentQuestion.questionType === "OPEN"
+                ? "当前题目已达到追问上限，直接进入下一题。"
+                : "选择题默认不触发 AI 追问。",
+          },
+          provider: "fallback" as const,
+          source: "fallback-guardrail" as const,
+          warning: null,
         };
+
+    const decision = followUpResult.decision;
 
     const nextStep = advanceInterview({
       currentQuestionIndex: session.currentQuestionIndex,
@@ -108,74 +188,113 @@ export async function POST(request: NextRequest) {
       decision,
     });
 
-    await prisma.interviewTurn.update({
-      where: { id: newTurn.id },
-      data: {
-        aiDecisionJson: JSON.stringify(decision),
-      },
-    });
+    await trace.measure("turnDecisionUpdate", () =>
+      prisma.interviewTurn.update({
+        where: { id: newTurn.id },
+        data: {
+          aiDecisionJson: JSON.stringify(decision),
+        },
+      }),
+    );
+
+    let nextRewriteSource: Awaited<ReturnType<typeof rewriteMainQuestion>>["source"] | undefined;
+    let nextRewriteProvider: Awaited<ReturnType<typeof rewriteMainQuestion>>["provider"] | undefined;
 
     if (nextStep.completed) {
-      const allTurns = [...session.turns, newTurn];
-      const analysis = await summarizeSession({
-        objective: session.project.objective,
-        background: session.project.background,
-        questions: session.project.questions,
-        turns: allTurns.map((turn) => ({
-          questionIndex: turn.questionIndex,
-          askedPrompt: turn.askedPrompt,
-          answerText: turn.answerText,
-        })),
-      });
+      const completedAt = new Date();
 
-      await prisma.interviewSession.update({
-        where: { id: session.id },
-        data: {
-          status: SessionStatus.COMPLETED,
-          endedAt: new Date(),
-          lastActivityAt: new Date(),
-          currentPromptText: session.project.closingText,
-          currentPromptType: PromptType.MAIN,
-          summaryText: analysis.summary,
-          questionSummariesJson: JSON.stringify(analysis.questionSummaries),
-          tagsJson: JSON.stringify(analysis.tags),
-        },
-      });
+      await trace.measure("sessionComplete", () =>
+        prisma.interviewSession.update({
+          where: { id: session.id },
+          data: {
+            status: SessionStatus.COMPLETED,
+            endedAt: completedAt,
+            lastActivityAt: completedAt,
+            currentPromptText: session.project.closingText,
+            currentPromptType: PromptType.MAIN,
+            summaryText: null,
+            questionSummariesJson: null,
+            tagsJson: null,
+          },
+        }),
+      );
+
+      queueCompletedSessionSummary(session.id);
     } else {
       let nextPromptText = nextStep.nextPromptText;
 
-      if (nextStep.nextPromptType === PromptType.MAIN) {
-        const nextQuestion = session.project.questions[nextStep.nextQuestionIndex];
-        if (nextQuestion) {
-          nextPromptText = await rewriteMainQuestion({
-            objective: session.project.objective,
-            background: session.project.background,
-            interviewerPrompt: session.project.interviewerPrompt,
-            originalQuestion: nextQuestion.text,
-            questionIndex: nextQuestion.order,
-            history: [...session.turns, newTurn].map((turn) => ({
-              askedPrompt: turn.askedPrompt,
-              answerText: turn.answerText,
-            })),
-          });
+      if (nextStep.nextPromptType === PromptType.MAIN && nextQuestion) {
+        if (prefetchedNextMainQuestionPromise) {
+          const rewriteResult = await prefetchedNextMainQuestionPromise;
+          nextPromptText = rewriteResult.rewrittenQuestion;
+          nextRewriteSource = rewriteResult.source;
+          nextRewriteProvider = rewriteResult.provider;
+          trace.record("rewriteNextMainQuestion", performance.now() - prefetchedNextMainQuestionStartedAt);
+        } else {
+          const rewriteResult = await trace.measure("rewriteNextMainQuestion", () =>
+            rewriteMainQuestion({
+              objective: session.project.objective,
+              background: session.project.background,
+              interviewerPrompt: session.project.interviewerPrompt,
+              originalQuestion: nextQuestion.text,
+              questionIndex: nextQuestion.order,
+              history: turnsForCurrentQuestion,
+              aiHint: nextQuestion.aiHint,
+            }),
+          );
+
+          nextPromptText = rewriteResult.rewrittenQuestion;
+          nextRewriteSource = rewriteResult.source;
+          nextRewriteProvider = rewriteResult.provider;
         }
       }
 
-      await prisma.interviewSession.update({
-        where: { id: session.id },
-        data: {
-          lastActivityAt: new Date(),
-          currentQuestionIndex: nextStep.nextQuestionIndex,
-          currentPromptText: nextPromptText,
-          currentPromptType: nextStep.nextPromptType,
-          currentFollowUpCount: nextStep.nextFollowUpCount,
-        },
-      });
+      await trace.measure("sessionUpdate", () =>
+        prisma.interviewSession.update({
+          where: { id: session.id },
+          data: {
+            lastActivityAt: new Date(),
+            currentQuestionIndex: nextStep.nextQuestionIndex,
+            currentPromptText: nextPromptText,
+            currentPromptType: nextStep.nextPromptType,
+            currentFollowUpCount: nextStep.nextFollowUpCount,
+          },
+        }),
+      );
     }
 
-    const serialized = await serializeInterviewSessionByToken(parsed.data.sessionToken);
+    const serialized = await trace.measure("serializeSession", () =>
+      serializeInterviewSessionByToken(parsed.data.sessionToken),
+    );
+
+    if (!serialized) {
+      return jsonError("会话不存在", 404);
+    }
+
+    if (audioAssetFilePath) {
+      const latestTurn = serialized.turns.at(-1);
+      if (latestTurn && latestTurn.id === newTurn.id) {
+        latestTurn.audioUrl = audioAssetFilePath;
+      }
+    }
+
+    trace.flush({
+      status: serialized.status,
+      followUp: decision.shouldFollowUp,
+      promptType: serialized.currentPromptType,
+      provider:
+        followUpResult.provider === "DOUBAO" || (serialized.currentPromptType === PromptType.MAIN && nextRewriteProvider === "DOUBAO")
+          ? "DOUBAO"
+          : "fallback",
+      followUpSource: followUpResult.source,
+      rewriteSource: serialized.currentPromptType === PromptType.MAIN ? nextRewriteSource : undefined,
+    });
+
     return jsonOk({ session: serialized });
-  } catch {
+  } catch (error) {
+    trace.flush({
+      error: error instanceof Error ? error.message : "submit_failed",
+    });
     return jsonError("提交回答失败", 500);
   }
 }

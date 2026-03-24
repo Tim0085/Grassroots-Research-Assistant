@@ -217,7 +217,9 @@ export function ProjectsDashboard({
               </Link>
             ))
           ) : (
-            <div className="empty-state-panel">{text.empty}</div>
+            <div className="empty-state-panel project-grid-empty-state apple-page-grid-card">
+              <p>{text.empty}</p>
+            </div>
           )}
         </section>
       )}

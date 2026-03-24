@@ -1,8 +1,40 @@
-import { getSessionByToken } from "@/lib/project-data";
+import { prisma } from "@/lib/prisma";
 import { safeJsonParse } from "@/lib/utils";
 
 export async function serializeInterviewSessionByToken(publicToken: string) {
-  const session = await getSessionByToken(publicToken);
+  const session = await prisma.interviewSession.findUnique({
+    where: { publicToken },
+    include: {
+      project: {
+        select: {
+          id: true,
+          name: true,
+          closingText: true,
+          questions: {
+            orderBy: { order: "asc" },
+            select: {
+              order: true,
+              text: true,
+              questionType: true,
+              imageUrl: true,
+              optionsJson: true,
+            },
+          },
+        },
+      },
+      turns: {
+        include: {
+          audioAsset: {
+            select: {
+              filePath: true,
+            },
+          },
+        },
+        orderBy: { createdAt: "asc" },
+      },
+    },
+  });
+
   if (!session) {
     return null;
   }
@@ -26,7 +58,6 @@ export async function serializeInterviewSessionByToken(publicToken: string) {
       name: session.project.name,
       closingText: session.project.closingText,
       questions: session.project.questions.map((question) => ({
-        id: question.id,
         order: question.order,
         text: question.text,
         questionType: question.questionType,

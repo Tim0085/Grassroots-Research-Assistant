@@ -246,7 +246,9 @@ export function AdminWorkspacesManager({ initialWorkspaces }: AdminWorkspacesMan
             })}
           </div>
         ) : (
-          <div className="empty-state-panel">{text.empty}</div>
+          <div className="empty-state-panel">
+            <p>{text.empty}</p>
+          </div>
         )}
       </section>
     </div>

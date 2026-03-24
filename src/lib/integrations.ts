@@ -18,6 +18,15 @@ import {
 } from "@/lib/tencent-speech";
 
 const DEFAULT_DOUBAO_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
+const RUNTIME_CONFIG_CACHE_TTL_MS = 30_000;
+
+const runtimeIntegrationConfigCache = new Map<
+  IntegrationProvider,
+  {
+    expiresAt: number;
+    value: RuntimeIntegrationConfig;
+  }
+>();
 
 type ConfigSource = "database" | "env" | "none";
 
@@ -60,6 +69,15 @@ export type DoubaoRuntimeConfig = {
 };
 
 export type RuntimeIntegrationConfig = DoubaoRuntimeConfig | TencentSpeechRuntimeConfig;
+
+export function invalidateRuntimeIntegrationConfigCache(provider?: IntegrationProvider) {
+  if (!provider) {
+    runtimeIntegrationConfigCache.clear();
+    return;
+  }
+
+  runtimeIntegrationConfigCache.delete(provider);
+}
 
 type SaveIntegrationInput =
   | {
@@ -214,7 +232,7 @@ function getStoredTencentSpeechConfig(dbConfig: {
   };
 }
 
-export async function getRuntimeIntegrationConfig(provider: IntegrationProvider): Promise<RuntimeIntegrationConfig> {
+async function loadRuntimeIntegrationConfig(provider: IntegrationProvider): Promise<RuntimeIntegrationConfig> {
   const dbConfig = await prisma.integrationConfig.findUnique({ where: { provider } });
 
   if (provider === IntegrationProvider.DOUBAO) {
@@ -232,6 +250,21 @@ export async function getRuntimeIntegrationConfig(provider: IntegrationProvider)
   }
 
   return getTencentSpeechEnvConfig();
+}
+
+export async function getRuntimeIntegrationConfig(provider: IntegrationProvider): Promise<RuntimeIntegrationConfig> {
+  const cached = runtimeIntegrationConfigCache.get(provider);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  const value = await loadRuntimeIntegrationConfig(provider);
+  runtimeIntegrationConfigCache.set(provider, {
+    value,
+    expiresAt: Date.now() + RUNTIME_CONFIG_CACHE_TTL_MS,
+  });
+
+  return value;
 }
 
 export async function listIntegrationSettings(): Promise<IntegrationSettingsView[]> {
@@ -294,7 +327,7 @@ export async function saveIntegrationConfig(input: SaveIntegrationInput) {
   if (input.provider === "DOUBAO") {
     const encryptedSecret = input.apiKey?.trim() ? encryptSecret(input.apiKey.trim()) : existing?.encryptedSecret ?? null;
 
-    return prisma.integrationConfig.upsert({
+    const result = await prisma.integrationConfig.upsert({
       where: { provider: IntegrationProvider.DOUBAO },
       create: {
         provider: IntegrationProvider.DOUBAO,
@@ -314,6 +347,9 @@ export async function saveIntegrationConfig(input: SaveIntegrationInput) {
         updatedById: input.updatedById,
       },
     });
+
+    invalidateRuntimeIntegrationConfigCache(IntegrationProvider.DOUBAO);
+    return result;
   }
 
   const currentSecrets = parseTencentSpeechSecretPayload(decryptSecret(existing?.encryptedSecret));
@@ -335,7 +371,7 @@ export async function saveIntegrationConfig(input: SaveIntegrationInput) {
     ttsSampleRate: input.ttsSampleRate ?? currentExtra.ttsSampleRate,
   });
 
-  return prisma.integrationConfig.upsert({
+  const result = await prisma.integrationConfig.upsert({
     where: { provider: IntegrationProvider.TENCENT_SPEECH },
     create: {
       provider: IntegrationProvider.TENCENT_SPEECH,
@@ -355,6 +391,9 @@ export async function saveIntegrationConfig(input: SaveIntegrationInput) {
       updatedById: input.updatedById,
     },
   });
+
+  invalidateRuntimeIntegrationConfigCache(IntegrationProvider.TENCENT_SPEECH);
+  return result;
 }
 
 export async function testIntegrationConnection(input: TestIntegrationInput) {

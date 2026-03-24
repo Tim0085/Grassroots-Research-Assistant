@@ -1,8 +1,9 @@
 "use client";
 
 import { Shield, UserPlus, Users, X } from "lucide-react";
-import { useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { DialogModal } from "@/components/dialog-modal";
 import { formatDateTime } from "@/lib/utils";
 
 type WorkspaceMemberRow = {
@@ -34,10 +35,12 @@ const text = {
   email: "成员邮箱",
   emailPlaceholder: "请输入已注册账号邮箱",
   role: "空间角色",
+  status: "状态",
   admin: "管理员",
   lead: "组长",
   member: "成员",
   disabled: "已停用",
+  enabled: "启用中",
   add: "添加成员",
   adding: "添加中...",
   joinedAt: "加入时间",
@@ -50,6 +53,14 @@ const text = {
   networkFailed: "网络异常，暂时无法完成成员管理操作。",
   current: "当前账号",
   empty: "当前工作空间还没有成员。",
+  manage: "查看与管理",
+  drawerBadge: "成员详情",
+  drawerAdminDesc: "管理员可在这里调整空间角色或移除成员。",
+  drawerLeadDesc: "组长可查看成员详情，并管理普通成员。",
+  emailMeta: "邮箱",
+  globalRole: "全局角色",
+  close: "关闭",
+  readOnlyHint: "该成员当前不可由你移除。",
 };
 
 export function WorkspaceMembersManager({
@@ -62,12 +73,24 @@ export function WorkspaceMembersManager({
   selectionRequired = false,
 }: WorkspaceMembersManagerProps) {
   const router = useRouter();
+  const drawerTitleId = useId();
+  const drawerDescId = useId();
   const [members, setMembers] = useState(initialMembers);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"LEAD" | "MEMBER">("MEMBER");
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedMemberUserId, setSelectedMemberUserId] = useState<string | null>(null);
+
+  const selectedMember = useMemo(
+    () => members.find((member) => member.userId === selectedMemberUserId) ?? null,
+    [members, selectedMemberUserId],
+  );
+
+  function canRemoveMember(member: WorkspaceMemberRow) {
+    return isAdmin || member.workspaceRole === "MEMBER";
+  }
 
   async function addMember() {
     if (!workspaceId || !email.trim()) {
@@ -162,6 +185,7 @@ export function WorkspaceMembersManager({
       }
 
       setMembers((current) => current.filter((item) => item.userId !== member.userId));
+      setSelectedMemberUserId((current) => (current === member.userId ? null : current));
       router.refresh();
     } catch {
       setError(text.networkFailed);
@@ -241,73 +265,120 @@ export function WorkspaceMembersManager({
         </div>
 
         {workspaceId && members.length ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>成员</th>
-                  <th>{text.role}</th>
-                  <th>{text.joinedAt}</th>
-                  <th>{text.actions}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {members.map((member) => {
-                  const pending = pendingId === member.userId;
-                  const canRemove = isAdmin || member.workspaceRole === "MEMBER";
+          <>
+            <div className="management-table-shell">
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>成员</th>
+                      <th>{text.role}</th>
+                      <th>{text.joinedAt}</th>
+                      <th>{text.actions}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {members.map((member) => {
+                      const pending = pendingId === member.userId;
+                      const canRemove = canRemoveMember(member);
 
-                  return (
-                    <tr key={member.userId}>
-                      <td>
+                      return (
+                        <tr key={member.userId}>
+                          <td>
+                            <div className="cell-title">{member.name}</div>
+                            <div className="cell-subtitle">{member.email}</div>
+                            <div className="tag-row">
+                              {member.userId === currentUserId ? <span className="tiny-pill">{text.current}</span> : null}
+                              <span className="tiny-pill">{member.globalRole === "ADMIN" ? text.admin : text.member}</span>
+                              {member.isDisabled ? <span className="tiny-pill">{text.disabled}</span> : null}
+                            </div>
+                          </td>
+                          <td>
+                            {isAdmin ? (
+                              <select
+                                className="select-input"
+                                disabled={pending}
+                                onChange={(event) =>
+                                  void updateMemberRole(member, event.target.value as "LEAD" | "MEMBER")
+                                }
+                                value={member.workspaceRole}
+                              >
+                                <option value="MEMBER">{text.member}</option>
+                                <option value="LEAD">{text.lead}</option>
+                              </select>
+                            ) : (
+                              <span className={`status-pill ${member.workspaceRole === "LEAD" ? "warning" : "success"}`}>
+                                {member.workspaceRole === "LEAD" ? text.lead : text.member}
+                              </span>
+                            )}
+                          </td>
+                          <td>{formatDateTime(member.joinedAt)}</td>
+                          <td>
+                            {canRemove ? (
+                              <button
+                                className="ghost-button danger-ghost"
+                                disabled={pending}
+                                onClick={() => void removeMember(member)}
+                                type="button"
+                              >
+                                <X size={16} />
+                                {pending ? text.removing : text.remove}
+                              </button>
+                            ) : (
+                              <span className="helper-text">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="management-mobile-list" role="list">
+              {members.map((member) => {
+                const pending = pendingId === member.userId;
+                return (
+                  <article className="mini-card management-card" key={`mobile-${member.userId}`} role="listitem">
+                    <div className="management-card-head">
+                      <div className="management-card-copy">
                         <div className="cell-title">{member.name}</div>
                         <div className="cell-subtitle">{member.email}</div>
-                        <div className="tag-row">
-                          {member.userId === currentUserId ? <span className="tiny-pill">{text.current}</span> : null}
-                          <span className="tiny-pill">{member.globalRole === "ADMIN" ? text.admin : text.member}</span>
-                          {member.isDisabled ? <span className="tiny-pill">{text.disabled}</span> : null}
-                        </div>
-                      </td>
-                      <td>
-                        {isAdmin ? (
-                          <select
-                            className="select-input"
-                            disabled={pending}
-                            onChange={(event) =>
-                              void updateMemberRole(member, event.target.value as "LEAD" | "MEMBER")
-                            }
-                            value={member.workspaceRole}
-                          >
-                            <option value="MEMBER">{text.member}</option>
-                            <option value="LEAD">{text.lead}</option>
-                          </select>
-                        ) : (
-                          <span className={`status-pill ${member.workspaceRole === "LEAD" ? "warning" : "success"}`}>
-                            {member.workspaceRole === "LEAD" ? text.lead : text.member}
-                          </span>
-                        )}
-                      </td>
-                      <td>{formatDateTime(member.joinedAt)}</td>
-                      <td>
-                        {canRemove ? (
-                          <button
-                            className="ghost-button danger-ghost"
-                            disabled={pending}
-                            onClick={() => void removeMember(member)}
-                            type="button"
-                          >
-                            <X size={16} />
-                            {pending ? text.removing : text.remove}
-                          </button>
-                        ) : (
-                          <span className="helper-text">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      </div>
+                      <span className={`status-pill ${member.workspaceRole === "LEAD" ? "warning" : "success"}`}>
+                        {member.workspaceRole === "LEAD" ? text.lead : text.member}
+                      </span>
+                    </div>
+
+                    <div className="tag-row">
+                      <span className="tiny-pill">{member.globalRole === "ADMIN" ? text.admin : text.member}</span>
+                      {member.userId === currentUserId ? <span className="tiny-pill">{text.current}</span> : null}
+                      {member.isDisabled ? <span className="tiny-pill">{text.disabled}</span> : null}
+                    </div>
+
+                    <div className="management-card-meta-grid">
+                      <div className="management-card-meta">
+                        <span>{text.joinedAt}</span>
+                        <strong>{formatDateTime(member.joinedAt)}</strong>
+                      </div>
+                    </div>
+
+                    <div className="management-card-actions">
+                      <button
+                        className="ghost-button"
+                        disabled={pending}
+                        onClick={() => setSelectedMemberUserId(member.userId)}
+                        type="button"
+                      >
+                        {pending ? text.removing : text.manage}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </>
         ) : (
           <div className="empty-state-panel">
             {selectionRequired ? <Shield size={18} /> : <Users size={18} />}
@@ -315,6 +386,97 @@ export function WorkspaceMembersManager({
           </div>
         )}
       </section>
+
+      {selectedMember ? (
+        <DialogModal
+          ariaDescribedBy={drawerDescId}
+          ariaLabelledBy={drawerTitleId}
+          className="management-drawer-modal"
+          onClose={() => setSelectedMemberUserId(null)}
+        >
+          <div className="management-drawer-shell">
+            <div className="section-heading compact-heading management-drawer-head">
+              <div>
+                <span className="badge-chip">{text.drawerBadge}</span>
+                <h2 className="wrap-anywhere" id={drawerTitleId}>
+                  {selectedMember.name}
+                </h2>
+                <p className="wrap-anywhere" id={drawerDescId}>
+                  {isAdmin ? text.drawerAdminDesc : text.drawerLeadDesc}
+                </p>
+              </div>
+            </div>
+
+            <section className="mini-card stack-gap management-drawer-summary">
+              <div className="management-card-meta-grid">
+                <div className="management-card-meta">
+                  <span>{text.emailMeta}</span>
+                  <strong className="wrap-anywhere">{selectedMember.email}</strong>
+                </div>
+                <div className="management-card-meta">
+                  <span>{text.joinedAt}</span>
+                  <strong>{formatDateTime(selectedMember.joinedAt)}</strong>
+                </div>
+                <div className="management-card-meta">
+                  <span>{text.globalRole}</span>
+                  <strong>{selectedMember.globalRole === "ADMIN" ? text.admin : text.member}</strong>
+                </div>
+                <div className="management-card-meta">
+                  <span>{text.status}</span>
+                  <strong>{selectedMember.isDisabled ? text.disabled : text.enabled}</strong>
+                </div>
+              </div>
+
+              <div className="tag-row">
+                <span className={`status-pill ${selectedMember.workspaceRole === "LEAD" ? "warning" : "success"}`}>
+                  {selectedMember.workspaceRole === "LEAD" ? text.lead : text.member}
+                </span>
+                {selectedMember.userId === currentUserId ? <span className="tiny-pill">{text.current}</span> : null}
+              </div>
+            </section>
+
+            {isAdmin ? (
+              <label className="form-field management-drawer-field">
+                <span className="form-label">{text.role}</span>
+                <select
+                  className="select-input"
+                  disabled={pendingId === selectedMember.userId}
+                  onChange={(event) =>
+                    void updateMemberRole(selectedMember, event.target.value as "LEAD" | "MEMBER")
+                  }
+                  value={selectedMember.workspaceRole}
+                >
+                  <option value="MEMBER">{text.member}</option>
+                  <option value="LEAD">{text.lead}</option>
+                </select>
+              </label>
+            ) : (
+              <div className="mini-card management-drawer-note">
+                <span className="helper-text">{text.readOnlyHint}</span>
+              </div>
+            )}
+
+            <div className="editor-footer management-drawer-actions">
+              <button className="ghost-button" onClick={() => setSelectedMemberUserId(null)} type="button">
+                {text.close}
+              </button>
+              {canRemoveMember(selectedMember) ? (
+                <button
+                  className="ghost-button danger-ghost"
+                  disabled={pendingId === selectedMember.userId}
+                  onClick={() => void removeMember(selectedMember)}
+                  type="button"
+                >
+                  <X size={16} />
+                  {pendingId === selectedMember.userId ? text.removing : text.remove}
+                </button>
+              ) : (
+                <span className="helper-text management-drawer-helper">{text.readOnlyHint}</span>
+              )}
+            </div>
+          </div>
+        </DialogModal>
+      ) : null}
     </div>
   );
 }

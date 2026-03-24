@@ -1,8 +1,8 @@
 "use client";
 
 import { Copy, Link2, Plus, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
-import { ModalPortal } from "@/components/modal-portal";
+import { useId, useMemo, useState } from "react";
+import { DialogModal } from "@/components/dialog-modal";
 
 type ShareLinkItem = {
   id: string;
@@ -71,6 +71,8 @@ const text = {
 };
 
 export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }: ShareManagerProps) {
+  const confirmTitleId = useId();
+  const confirmDescId = useId();
   const [links, setLinks] = useState(initialLinks);
   const [pending, setPending] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -209,7 +211,9 @@ export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }:
         </div>
 
         {projectStatus !== "PUBLISHED" ? (
-          <div className="empty-state-panel subtle-empty">{text.needPublish}</div>
+          <div className="empty-state-panel subtle-empty">
+            <p>{text.needPublish}</p>
+          </div>
         ) : (
           <div className="form-grid three-columns">
             <label className="form-field">
@@ -324,40 +328,43 @@ export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }:
               </article>
             ))
           ) : (
-            <div className="empty-state-panel">{text.empty}</div>
+            <div className="empty-state-panel">
+              <p>{text.empty}</p>
+            </div>
           )}
         </div>
       </section>
 
       {confirmingLink ? (
-        <ModalPortal>
-          <div className="modal-backdrop" onClick={() => setConfirmingLinkId(null)}>
-          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
-            <div className="section-heading compact-heading">
-              <div>
-                <span className="badge-chip">{text.confirmBadge}</span>
-                <h2>{text.confirmTitle}</h2>
-                <p>{text.confirmDesc}</p>
-              </div>
-            </div>
-
-            <section className="mini-card stack-gap">
-              <strong className="wrap-anywhere">{confirmingLink.label || text.untitled}</strong>
-              <p className="helper-text wrap-anywhere">{`${appUrl}/i/${confirmingLink.code}`}</p>
-            </section>
-
-            <div className="editor-footer">
-              <button className="ghost-button" onClick={() => setConfirmingLinkId(null)} type="button">
-                {text.confirmCancel}
-              </button>
-              <button className="ghost-button danger-ghost" disabled={deletingId === confirmingLink.id} onClick={confirmDeleteLink} type="button">
-                <Trash2 size={16} />
-                {deletingId === confirmingLink.id ? text.deletingNow : text.confirmDelete}
-              </button>
+        <DialogModal
+          ariaDescribedBy={confirmDescId}
+          ariaLabelledBy={confirmTitleId}
+          className="confirm-delete-modal"
+          onClose={() => setConfirmingLinkId(null)}
+        >
+          <div className="section-heading compact-heading">
+            <div>
+              <span className="badge-chip">{text.confirmBadge}</span>
+              <h2 id={confirmTitleId}>{text.confirmTitle}</h2>
+              <p id={confirmDescId}>{text.confirmDesc}</p>
             </div>
           </div>
+
+          <section className="mini-card stack-gap">
+            <strong className="wrap-anywhere">{confirmingLink.label || text.untitled}</strong>
+            <p className="helper-text wrap-anywhere">{`${appUrl}/i/${confirmingLink.code}`}</p>
+          </section>
+
+          <div className="editor-footer confirm-delete-actions">
+            <button className="ghost-button" onClick={() => setConfirmingLinkId(null)} type="button">
+              {text.confirmCancel}
+            </button>
+            <button className="ghost-button danger-ghost" disabled={deletingId === confirmingLink.id} onClick={confirmDeleteLink} type="button">
+              <Trash2 size={16} />
+              {deletingId === confirmingLink.id ? text.deletingNow : text.confirmDelete}
+            </button>
           </div>
-        </ModalPortal>
+        </DialogModal>
       ) : null}
     </div>
   );

@@ -338,6 +338,7 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
   const [submitElapsedSeconds, setSubmitElapsedSeconds] = useState(0);
   const [terminatePending, setTerminatePending] = useState(false);
   const [toolbarMounted, setToolbarMounted] = useState(false);
+  const [doneRedirectingStatus, setDoneRedirectingStatus] = useState<SessionState["status"] | null>(null);
 
   const navigateToDone = useCallback((status: SessionState["status"]) => {
     const nextUrl = status === "ABANDONED" ? `/i/${shareCode}/done?state=abandoned` : `/i/${shareCode}/done`;
@@ -545,6 +546,7 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
 
       if (data.session.status !== "ACTIVE") {
         window.localStorage.removeItem(storageKey);
+        setDoneRedirectingStatus(data.session.status);
         navigateToDone(data.session.status);
         return;
       }
@@ -1174,16 +1176,18 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
         return;
       }
 
+      if (data.session.status !== "ACTIVE") {
+        window.localStorage.removeItem(storageKey);
+        setDoneRedirectingStatus(data.session.status);
+        navigateToDone(data.session.status);
+        return;
+      }
+
       setSession(data.session);
       setDraft("");
       setSelectedOptions([]);
       setAudioAssetId(null);
       setAudioSaveWarning(null);
-
-      if (data.session.status !== "ACTIVE") {
-        window.localStorage.removeItem(storageKey);
-        navigateToDone(data.session.status);
-      }
     } catch {
       setError("\u7f51\u7edc\u5f02\u5e38\uff0c\u6682\u65f6\u65e0\u6cd5\u63d0\u4ea4\u56de\u7b54\u3002");
     } finally {
@@ -1228,7 +1232,7 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
       }
 
       window.localStorage.removeItem(storageKey);
-      setSession(data.session);
+      setDoneRedirectingStatus(data.session.status);
       navigateToDone(data.session.status);
     } catch {
       setError("网络异常，暂时无法终止当前访谈。");
@@ -1239,8 +1243,8 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
 
   const safeError = error ?? null;
   const thinkingHint = submitElapsedSeconds > 0
-    ? `\u6b63\u5728\u601d\u8003\u5e76\u751f\u6210\u4e0b\u4e00\u9898 \u00b7 \u5df2\u7b49\u5f85 ${submitElapsedSeconds} \u79d2`
-    : "\u6b63\u5728\u601d\u8003\u5e76\u751f\u6210\u4e0b\u4e00\u9898";
+    ? `\u6b63\u5728\u751f\u6210\u4e0b\u4e00\u9898 \u00b7 \u5df2\u7b49\u5f85 ${submitElapsedSeconds} \u79d2`
+    : "\u6b63\u5728\u751f\u6210\u4e0b\u4e00\u9898";
   const voicePanelHint = recording
     ? "正在实时转写，你说的内容会同步整理到草稿里。"
     : asrConnecting
@@ -1316,6 +1320,21 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
             <div className="stack-gap align-center">
               <LoaderCircle className="spin" size={24} />
               <p>{"\u6b63\u5728\u6062\u590d\u8bbf\u8c08\u8fdb\u5ea6..."}</p>
+            </div>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
+  if (doneRedirectingStatus) {
+    return (
+      <div className="interview-page interview-dark">
+        <main className="interview-stage interview-center-stage">
+          <section className="question-focus">
+            <div className="stack-gap align-center">
+              <LoaderCircle className="spin" size={24} />
+              <p>{doneRedirectingStatus === "ABANDONED" ? "正在结束访谈..." : "正在完成访谈..."}</p>
             </div>
           </section>
         </main>
@@ -1444,7 +1463,7 @@ export function InterviewExperience({ shareCode, available, unavailableMessage, 
                         </span>
                         <strong>{"思考中"}</strong>
                       </div>
-                      <p>{"已收到你的回答，正在整理并生成下一题，请稍候。"}</p>
+                      <p>{"已收到你的回答，正在生成下一题，请稍候。"}</p>
                       <span className="thinking-panel__timer">{thinkingHint}</span>
                     </div>
                   ) : null}

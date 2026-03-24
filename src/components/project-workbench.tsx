@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { Copy, Eye, FileDown, FileJson, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { DialogModal } from "@/components/dialog-modal";
 import { ProjectForm, type ProjectEditorState } from "@/components/project-form";
 import { RecomputeAnalysisButton } from "@/components/recompute-analysis-button";
-import { ModalPortal } from "@/components/modal-portal";
 import { formatDateTime } from "@/lib/utils";
 import {
   buildSessionExportPayload,
@@ -182,6 +182,11 @@ export function ProjectWorkbench({
 }: ProjectWorkbenchProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const tabsBaseId = useId();
+  const sessionDetailTitleId = useId();
+  const sessionDetailDescId = useId();
+  const successModalTitleId = useId();
+  const successModalDescId = useId();
   const [filter, setFilter] = useState<SessionFilter>("ALL");
   const [view, setView] = useState<WorkbenchView>(status === "DRAFT" ? "SETUP" : "SESSIONS");
   const [selectedSession, setSelectedSession] = useState<SessionItem | null>(null);
@@ -190,6 +195,11 @@ export function ProjectWorkbench({
   const [actionError, setActionError] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<"excel" | "json" | null>(null);
   const [successModal, setSuccessModal] = useState<WorkbenchSuccessModal>(null);
+  const tabRefs = useRef<Record<WorkbenchView, HTMLButtonElement | null>>({
+    SETUP: null,
+    SESSIONS: null,
+    SHARE_REPORT: null,
+  });
 
   useEffect(() => {
     if (!initialSuccessFlash) {
@@ -246,13 +256,56 @@ export function ProjectWorkbench({
     [sessions],
   );
 
-  const tabs: Array<{ id: WorkbenchView; label: string; note: string; count?: number }> = [
-    { id: "SETUP", label: text.setupTab, note: text.setupIntro },
-    { id: "SESSIONS", label: text.sessionsTab, note: text.sessionsIntro, count: sessions.length },
-    { id: "SHARE_REPORT", label: text.shareReportTab, note: text.shareReportIntro, count: shareLinks.length },
-  ];
+  const tabs = useMemo(
+    () =>
+      ([
+        { id: "SETUP", label: text.setupTab, note: text.setupIntro },
+        { id: "SESSIONS", label: text.sessionsTab, note: text.sessionsIntro, count: sessions.length },
+        { id: "SHARE_REPORT", label: text.shareReportTab, note: text.shareReportIntro, count: shareLinks.length },
+      ] as Array<{ id: WorkbenchView; label: string; note: string; count?: number }>).map((tab) => ({
+        ...tab,
+        panelId: `${tabsBaseId}-${tab.id.toLowerCase()}-panel`,
+        tabId: `${tabsBaseId}-${tab.id.toLowerCase()}-tab`,
+      })),
+    [shareLinks.length, sessions.length, tabsBaseId],
+  );
 
   const currentTab = tabs.find((item) => item.id === view) ?? tabs[0];
+
+  function focusTabByIndex(index: number) {
+    const nextTab = tabs[(index + tabs.length) % tabs.length];
+    tabRefs.current[nextTab.id]?.focus();
+  }
+
+  function handleTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
+    switch (event.key) {
+      case "ArrowRight":
+      case "ArrowDown":
+        event.preventDefault();
+        focusTabByIndex(index + 1);
+        break;
+      case "ArrowLeft":
+      case "ArrowUp":
+        event.preventDefault();
+        focusTabByIndex(index - 1);
+        break;
+      case "Home":
+        event.preventDefault();
+        focusTabByIndex(0);
+        break;
+      case "End":
+        event.preventDefault();
+        focusTabByIndex(tabs.length - 1);
+        break;
+      case "Enter":
+      case " ":
+        event.preventDefault();
+        setView(tabs[index].id);
+        break;
+      default:
+        break;
+    }
+  }
 
   async function copyShareLink(code: string) {
     try {
@@ -349,14 +402,26 @@ export function ProjectWorkbench({
           </p>
         ) : null}
 
-        <div aria-label={text.workspaceBadge} className="workbench-switcher" role="tablist">
-          {tabs.map((tab) => (
+        <div
+          aria-label={text.workspaceBadge}
+          aria-orientation="horizontal"
+          className="workbench-switcher"
+          role="tablist"
+        >
+          {tabs.map((tab, index) => (
             <button
+              aria-controls={tab.panelId}
               aria-selected={view === tab.id}
               className={`workbench-tab ${view === tab.id ? "active" : ""}`}
+              id={tab.tabId}
               key={tab.id}
               onClick={() => setView(tab.id)}
+              onKeyDown={(event) => handleTabKeyDown(event, index)}
+              ref={(node) => {
+                tabRefs.current[tab.id] = node;
+              }}
               role="tab"
+              tabIndex={view === tab.id ? 0 : -1}
               type="button"
             >
               <span>{tab.label}</span>
@@ -367,8 +432,16 @@ export function ProjectWorkbench({
         <p className="helper-text workbench-switcher-note wrap-anywhere">{currentTab.note}</p>
       </section>
 
-      <div className="workbench-flow" role="tabpanel">
-        {view === "SETUP" ? (
+      <div className="workbench-flow">
+        <div
+          aria-labelledby={tabs[0].tabId}
+          className="workbench-tabpanel"
+          hidden={view !== "SETUP"}
+          id={tabs[0].panelId}
+          role="tabpanel"
+          tabIndex={view === "SETUP" ? 0 : -1}
+        >
+          {view === "SETUP" ? (
             <ProjectForm
               activeSessionCount={activeSessionCount}
               deleteRequestedAt={deleteRequestedAt}
@@ -378,9 +451,18 @@ export function ProjectWorkbench({
               isAdmin={isAdmin}
               mode="edit"
             />
-        ) : null}
+          ) : null}
+        </div>
 
-        {view === "SESSIONS" ? (
+        <div
+          aria-labelledby={tabs[1].tabId}
+          className="workbench-tabpanel"
+          hidden={view !== "SESSIONS"}
+          id={tabs[1].panelId}
+          role="tabpanel"
+          tabIndex={view === "SESSIONS" ? 0 : -1}
+        >
+          {view === "SESSIONS" ? (
           <section className="section-card stack-gap workbench-panel">
             <div className="section-heading compact-heading workbench-panel-head">
               <div>
@@ -450,17 +532,28 @@ export function ProjectWorkbench({
                   </article>
                 ))
               ) : (
-                <div className="empty-state-panel">{text.emptySessions}</div>
+                <div className="empty-state-panel">
+                  <p>{text.emptySessions}</p>
+                </div>
               )}
             </div>
           </section>
-        ) : null}
+          ) : null}
+        </div>
 
-        {view === "SHARE_REPORT" ? (
+        <div
+          aria-labelledby={tabs[2].tabId}
+          className="workbench-tabpanel workbench-share-report-panel"
+          hidden={view !== "SHARE_REPORT"}
+          id={tabs[2].panelId}
+          role="tabpanel"
+          tabIndex={view === "SHARE_REPORT" ? 0 : -1}
+        >
+          {view === "SHARE_REPORT" ? (
           <>
-            <section className="section-card stack-gap workbench-panel">
+            <section className="section-card stack-gap workbench-panel workbench-story-section workbench-overview-section">
               <div className="section-heading compact-heading workbench-panel-head">
-                <div>
+                <div className="workbench-panel-copy">
                   <div className="section-kicker">{text.metricsBadge}</div>
                   <h2>{text.metricsTitle}</h2>
                 </div>
@@ -489,14 +582,14 @@ export function ProjectWorkbench({
               </div>
             </section>
 
-            <section className="section-card stack-gap workbench-panel">
+            <section className="section-card stack-gap workbench-panel workbench-story-section workbench-share-section">
               <div className="section-heading compact-heading workbench-panel-head">
-                <div>
+                <div className="workbench-panel-copy">
                   <div className="section-kicker">{text.shareBadge}</div>
                   <h2>{text.shareTitle}</h2>
                   <p>{text.shareDesc}</p>
                 </div>
-                <Link className="ghost-button action-ghost-button" href={`/projects/${projectId}/share`}>
+                <Link className="ghost-button action-ghost-button workbench-panel-action" href={`/projects/${projectId}/share`}>
                   {text.manage}
                 </Link>
               </div>
@@ -505,9 +598,9 @@ export function ProjectWorkbench({
                 <div className="workbench-share-list">
                   {shareLinks.map((link) => (
                     <article className="workbench-share-row" key={link.id}>
-                      <div>
-                        <strong className="wrap-anywhere">{link.label || text.untitledLink}</strong>
-                        <p className="helper-text wrap-anywhere">{`${link.isActive ? text.enabled : text.disabled} · \u5df2\u5f00\u59cb ${link.sessionsCount} \u6b21`}</p>
+                      <div className="workbench-share-copy">
+                        <strong className="wrap-anywhere workbench-share-title">{link.label || text.untitledLink}</strong>
+                        <p className="helper-text wrap-anywhere workbench-share-meta">{`${link.isActive ? text.enabled : text.disabled} · \u5df2\u5f00\u59cb ${link.sessionsCount} \u6b21`}</p>
                       </div>
                       <div className="workbench-row-actions">
                         <button className="ghost-button quiet-button workbench-row-copy" onClick={() => copyShareLink(link.code)} type="button">
@@ -519,26 +612,28 @@ export function ProjectWorkbench({
                   ))}
                 </div>
               ) : (
-                <div className="empty-state-panel subtle-empty">{status === "PUBLISHED" ? text.shareEmptyPublished : text.shareEmptyDraft}</div>
+                <div className="empty-state-panel subtle-empty">
+                  <p>{status === "PUBLISHED" ? text.shareEmptyPublished : text.shareEmptyDraft}</p>
+                </div>
               )}
             </section>
 
-            <section className="section-card stack-gap workbench-panel">
+            <section className="section-card stack-gap workbench-panel workbench-story-section workbench-report-section">
               <div className="section-heading compact-heading workbench-panel-head">
-                <div>
+                <div className="workbench-panel-copy">
                   <div className="section-kicker">{text.reportBadge}</div>
                   <h2>{text.reportTitle}</h2>
                   <p>{text.reportDesc}</p>
                 </div>
-                <div className="workbench-row-actions">
-                  <Link className="ghost-button action-ghost-button" href={`/projects/${projectId}/analysis`}>
+                <div className="workbench-row-actions workbench-panel-actions">
+                  <Link className="ghost-button action-ghost-button workbench-panel-action" href={`/projects/${projectId}/analysis`}>
                     {text.analysis}
                   </Link>
                   <RecomputeAnalysisButton projectId={projectId} />
                 </div>
               </div>
 
-              <p className="helper-text">{text.reportHint}</p>
+              <p className="helper-text workbench-report-hint">{text.reportHint}</p>
 
               {snapshot?.topTags?.length ? (
                 <div className="report-summary stack-gap small-gap">
@@ -550,124 +645,137 @@ export function ProjectWorkbench({
                   </div>
                 </div>
               ) : (
-                <div className="empty-state-panel subtle-empty">{text.reportEmpty}</div>
+                <div className="empty-state-panel subtle-empty">
+                  <p>{text.reportEmpty}</p>
+                </div>
               )}
             </section>
           </>
-        ) : null}
+          ) : null}
+        </div>
       </div>
 
       {selectedSession ? (
-        <ModalPortal>
-          <div className="modal-backdrop" onClick={() => setSelectedSession(null)}>
-          <div className="modal-card wide-modal session-detail-modal" onClick={(event) => event.stopPropagation()}>
-            <div className="section-heading">
-              <div>
-                <div className="section-kicker">{text.detailBadge}</div>
-                <h2 className="wrap-anywhere">{selectedSession.respondentName || text.anonymous}</h2>
-                <p className="wrap-anywhere">{`${getSessionLabel(selectedSession.status)} · ${text.startedAt} ${formatDateTime(selectedSession.startedAt)} · ${text.duration} ${durationMinutes(selectedSession.startedAt, selectedSession.endedAt)}`}</p>
-              </div>
+        <DialogModal
+          ariaDescribedBy={sessionDetailDescId}
+          ariaLabelledBy={sessionDetailTitleId}
+          className="wide-modal session-detail-modal"
+          onClose={() => setSelectedSession(null)}
+        >
+          <div className="section-heading">
+            <div>
+              <div className="section-kicker">{text.detailBadge}</div>
+              <h2 className="wrap-anywhere" id={sessionDetailTitleId}>
+                {selectedSession.respondentName || text.anonymous}
+              </h2>
+              <p className="wrap-anywhere" id={sessionDetailDescId}>
+                {`${getSessionLabel(selectedSession.status)} · ${text.startedAt} ${formatDateTime(selectedSession.startedAt)} · ${text.duration} ${durationMinutes(selectedSession.startedAt, selectedSession.endedAt)}`}
+              </p>
             </div>
+          </div>
 
-            <section className="mini-card stack-gap session-detail-respondent">
-              <strong>{text.respondentInfo}</strong>
-              <div className="meta-list">
-                {selectedSession.respondentIp ? (
-                  <div className="meta-row">
-                    <span className="wrap-anywhere">IP地址</span>
-                    <strong className="wrap-anywhere">{selectedSession.respondentIp}</strong>
+          <section className="mini-card stack-gap session-detail-respondent">
+            <strong>{text.respondentInfo}</strong>
+            <div className="meta-list">
+              {selectedSession.respondentIp ? (
+                <div className="meta-row">
+                  <span className="wrap-anywhere">IP地址</span>
+                  <strong className="wrap-anywhere">{selectedSession.respondentIp}</strong>
+                </div>
+              ) : null}
+              {Object.keys(selectedSession.respondentMeta).length ? (
+                Object.entries(selectedSession.respondentMeta).map(([key, value]) => (
+                  <div className="meta-row" key={key}>
+                    <span className="wrap-anywhere">{key}</span>
+                    <strong className="wrap-anywhere">{value}</strong>
                   </div>
-                ) : null}
-                {Object.keys(selectedSession.respondentMeta).length ? (
-                  Object.entries(selectedSession.respondentMeta).map(([key, value]) => (
-                    <div className="meta-row" key={key}>
-                      <span className="wrap-anywhere">{key}</span>
-                      <strong className="wrap-anywhere">{value}</strong>
-                    </div>
-                  ))
-                ) : (
-                  <p className="helper-text">{text.respondentEmpty}</p>
-                )}
-              </div>
-            </section>
+                ))
+              ) : (
+                <p className="helper-text">{text.respondentEmpty}</p>
+              )}
+            </div>
+          </section>
 
-            <section className="stack-gap session-detail-content">
-              <strong>{text.content}</strong>
-              {selectedSession.turns.map((turn) => (
-                <article className="mini-card" key={turn.id}>
-                  <div className="row-between wrap-row">
-                    <span className="tiny-pill">{turn.promptType === "MAIN" ? text.mainPrompt : text.followUp}</span>
-                    <span className="helper-text">{formatDateTime(turn.createdAt)}</span>
-                  </div>
-                  <p className="prompt-text">{turn.askedPrompt}</p>
-                  <p className="answer-text">{turn.answerText}</p>
-                  {turn.audioUrl ? <audio controls src={turn.audioUrl} style={{ width: "100%" }} /> : null}
-                </article>
-              ))}
-            </section>
+          <section className="stack-gap session-detail-content">
+            <strong>{text.content}</strong>
+            {selectedSession.turns.map((turn) => (
+              <article className="mini-card" key={turn.id}>
+                <div className="row-between wrap-row">
+                  <span className="tiny-pill">{turn.promptType === "MAIN" ? text.mainPrompt : text.followUp}</span>
+                  <span className="helper-text">{formatDateTime(turn.createdAt)}</span>
+                </div>
+                <p className="prompt-text">{turn.askedPrompt}</p>
+                <p className="answer-text">{turn.answerText}</p>
+                {turn.audioUrl ? <audio controls src={turn.audioUrl} style={{ width: "100%" }} /> : null}
+              </article>
+            ))}
+          </section>
 
-            <div className="editor-footer wrap-row session-detail-actions">
-              <div className="session-detail-action-group">
-                <button
-                  className="secondary-button"
-                  disabled={exportingFormat !== null}
-                  onClick={() => exportSession("excel")}
-                  type="button"
-                >
-                  <FileDown size={16} />
-                  {exportingFormat === "excel" ? text.exporting : text.exportExcel}
-                </button>
-                <button
-                  className="ghost-button action-ghost-button"
-                  disabled={exportingFormat !== null}
-                  onClick={() => exportSession("json")}
-                  type="button"
-                >
-                  <FileJson size={16} />
-                  {exportingFormat === "json" ? text.exporting : text.exportJson}
-                </button>
-              </div>
-              <button className="ghost-button session-detail-close" onClick={() => setSelectedSession(null)} type="button">
-                {text.close}
+          <div className="editor-footer wrap-row session-detail-actions">
+            <div className="session-detail-action-group">
+              <button
+                className="secondary-button"
+                disabled={exportingFormat !== null}
+                onClick={() => exportSession("excel")}
+                type="button"
+              >
+                <FileDown size={16} />
+                {exportingFormat === "excel" ? text.exporting : text.exportExcel}
+              </button>
+              <button
+                className="ghost-button action-ghost-button"
+                disabled={exportingFormat !== null}
+                onClick={() => exportSession("json")}
+                type="button"
+              >
+                <FileJson size={16} />
+                {exportingFormat === "json" ? text.exporting : text.exportJson}
               </button>
             </div>
+            <button className="ghost-button session-detail-close" onClick={() => setSelectedSession(null)} type="button">
+              {text.close}
+            </button>
           </div>
-          </div>
-        </ModalPortal>
+        </DialogModal>
       ) : null}
 
       {successModal ? (
-        <ModalPortal>
-          <div className="modal-backdrop" onClick={() => setSuccessModal(null)}>
-            <div className="modal-card confirm-delete-modal success-feedback-modal" onClick={(event) => event.stopPropagation()}>
-              <div className="section-heading compact-heading">
-                <div>
-                  <span className="badge-chip">
-                    {successModal === "project-published" ? text.published : text.draft}
-                  </span>
-                  <h2>{successModal === "project-published" ? text.publishSuccessTitle : text.draftSavedTitle}</h2>
-                  <p>{successModal === "project-published" ? text.publishSuccessDesc : text.draftSavedDesc}</p>
-                </div>
-              </div>
-
-              <section className="mini-card stack-gap">
-                <strong className="wrap-anywhere">{projectName}</strong>
-                <p className="helper-text wrap-anywhere">{`工作空间：${workspaceName}`}</p>
-              </section>
-
-              <div className="editor-footer confirm-delete-actions">
-                <button className="ghost-button" onClick={() => setSuccessModal(null)} type="button">
-                  {text.continueEditing}
-                </button>
-                {successModal === "project-published" ? (
-                  <Link className="primary-button" href={`/projects/${projectId}/share`}>
-                    {text.goShare}
-                  </Link>
-                ) : null}
-              </div>
+        <DialogModal
+          ariaDescribedBy={successModalDescId}
+          ariaLabelledBy={successModalTitleId}
+          className="confirm-delete-modal success-feedback-modal"
+          onClose={() => setSuccessModal(null)}
+        >
+          <div className="section-heading compact-heading">
+            <div>
+              <span className="badge-chip">
+                {successModal === "project-published" ? text.published : text.draft}
+              </span>
+              <h2 id={successModalTitleId}>
+                {successModal === "project-published" ? text.publishSuccessTitle : text.draftSavedTitle}
+              </h2>
+              <p id={successModalDescId}>
+                {successModal === "project-published" ? text.publishSuccessDesc : text.draftSavedDesc}
+              </p>
             </div>
           </div>
-        </ModalPortal>
+
+          <section className="mini-card stack-gap">
+            <strong className="wrap-anywhere">{projectName}</strong>
+            <p className="helper-text wrap-anywhere">{`工作空间：${workspaceName}`}</p>
+          </section>
+
+          <div className="editor-footer confirm-delete-actions">
+            <button className="ghost-button" onClick={() => setSuccessModal(null)} type="button">
+              {text.continueEditing}
+            </button>
+            {successModal === "project-published" ? (
+              <Link className="primary-button" href={`/projects/${projectId}/share`}>
+                {text.goShare}
+              </Link>
+            ) : null}
+          </div>
+        </DialogModal>
       ) : null}
     </div>
   );
