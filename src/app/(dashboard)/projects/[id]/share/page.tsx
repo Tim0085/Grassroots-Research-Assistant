@@ -10,11 +10,13 @@ type SharePageProps = {
 };
 
 const text = {
-  badge: "分享管理",
-  currentStatus: "当前状态：",
-  published: "已发布",
-  draft: "草稿",
-  back: "返回项目",
+  badge: "\u5206\u4eab\u7ba1\u7406",
+  currentStatus: "\u5f53\u524d\u72b6\u6001\uff1a",
+  published: "\u5df2\u53d1\u5e03",
+  draft: "\u8349\u7a3f",
+  back: "\u8fd4\u56de\u9879\u76ee",
+  subtitle:
+    "\u5728\u8fd9\u91cc\u521b\u5efa\u3001\u7ef4\u62a4\u548c\u5173\u95ed\u5bf9\u5916\u5206\u4eab\u5165\u53e3\uff0c\u4fdd\u6301\u53d1\u653e\u89c4\u5219\u4e0e\u5f53\u524d\u9879\u76ee\u72b6\u6001\u4e00\u81f4\u3002",
 };
 
 export default async function ProjectSharePage({ params }: SharePageProps) {
@@ -28,17 +30,19 @@ export default async function ProjectSharePage({ params }: SharePageProps) {
 
   return (
     <div className="page-section stack-gap">
-      <section className="hero-panel hero-left">
-        <div className="row-between wrap-row">
-          <div>
+      <section className="hero-panel hero-left apple-page-hero share-page-hero">
+        <div className="row-between wrap-row workbench-hero-head">
+          <div className="workbench-hero-copy analysis-page-copy">
             <span className="badge-chip">{text.badge}</span>
-            <h1>{project.name}</h1>
-            <p>
-              {text.currentStatus}
-              {project.status === "PUBLISHED" ? text.published : text.draft}
-            </p>
+            <h1 className="wrap-anywhere">{project.name}</h1>
+            <p>{text.subtitle}</p>
+            <div className="tag-row workbench-hero-tags">
+              <span className={`status-pill ${project.status === "PUBLISHED" ? "success" : "warning"}`}>
+                {`${text.currentStatus}${project.status === "PUBLISHED" ? text.published : text.draft}`}
+              </span>
+            </div>
           </div>
-          <Link className="ghost-button" href={`/projects/${project.id}`}>
+          <Link className="ghost-button action-ghost-button" href={`/projects/${project.id}`}>
             {text.back}
           </Link>
         </div>

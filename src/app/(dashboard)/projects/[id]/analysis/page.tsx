@@ -10,32 +10,36 @@ type AnalysisPageProps = {
 };
 
 const text = {
-  badge: "分析看板",
-  subtitle: "查看项目统计、会话摘要、代表性引述与导出操作。",
-  exportCsv: "导出 CSV",
-  exportExcel: "导出 Excel",
-  started: "开始数",
-  completed: "完成数",
-  rate: "完成率",
-  avgMinutes: "平均时长",
-  avgTurns: "平均轮次",
-  latest: "最近快照",
-  none: "暂无",
-  recordsBadge: "访谈记录",
-  recordsTitle: "会话记录",
-  recordsDesc: "包含基础信息、摘要、标签和逐轮转写记录。",
-  manageShare: "管理分享链接",
-  sessionCompleted: "已完成",
-  sessionActive: "进行中",
-  sessionAbandoned: "已放弃",
-  startedAt: "开始于",
-  turns: "轮次",
-  anonymous: "匿名受访者",
-  respondentMetaTitle: "基础信息",
-  respondentMetaEmpty: "未填写基础信息",
-  respondentMetaValueEmpty: "未填写",
-  noSummary: "暂无自动摘要。",
-  empty: "当前还没有访谈记录，请先生成分享链接并邀请受访者进入。",
+  badge: "\u5206\u6790\u770b\u677f",
+  overviewTitle: "\u9879\u76ee\u6982\u89c8",
+  subtitle:
+    "\u67e5\u770b\u9879\u76ee\u7edf\u8ba1\u3001\u4f1a\u8bdd\u6458\u8981\u3001\u4ee3\u8868\u6027\u5f15\u8ff0\u4e0e\u5bfc\u51fa\u64cd\u4f5c\uff0c\u8ba9\u6d1e\u5bdf\u4ece\u8bbf\u8c08\u8bb0\u5f55\u4e2d\u6e10\u8fdb\u6d6e\u73b0\u3002",
+  exportCsv: "\u5bfc\u51fa CSV",
+  exportExcel: "\u5bfc\u51fa Excel",
+  started: "\u5f00\u59cb\u6570",
+  completed: "\u5b8c\u6210\u6570",
+  rate: "\u5b8c\u6210\u7387",
+  avgMinutes: "\u5e73\u5747\u65f6\u957f",
+  avgTurns: "\u5e73\u5747\u8f6e\u6b21",
+  latest: "\u6700\u8fd1\u5feb\u7167",
+  none: "\u6682\u65e0",
+  recordsBadge: "\u8bbf\u8c08\u8bb0\u5f55",
+  recordsTitle: "\u4f1a\u8bdd\u8bb0\u5f55",
+  recordsDesc:
+    "\u5305\u542b\u57fa\u7840\u4fe1\u606f\u3001\u6458\u8981\u3001\u6807\u7b7e\u548c\u9010\u8f6e\u8f6c\u5199\u8bb0\u5f55\uff0c\u91cd\u70b9\u7528\u4e8e\u6d1e\u5bdf\u8fd4\u67e5\u4e0e\u56de\u6eaf\u3002",
+  manageShare: "\u7ba1\u7406\u5206\u4eab\u94fe\u63a5",
+  sessionCompleted: "\u5df2\u5b8c\u6210",
+  sessionActive: "\u8fdb\u884c\u4e2d",
+  sessionAbandoned: "\u5df2\u653e\u5f03",
+  startedAt: "\u5f00\u59cb\u4e8e",
+  turns: "\u8f6e\u6b21",
+  anonymous: "\u533f\u540d\u53d7\u8bbf\u8005",
+  respondentMetaTitle: "\u57fa\u7840\u4fe1\u606f",
+  respondentMetaEmpty: "\u672a\u586b\u5199\u57fa\u7840\u4fe1\u606f",
+  respondentMetaValueEmpty: "\u672a\u586b\u5199",
+  noSummary: "\u6682\u65e0\u81ea\u52a8\u6458\u8981\u3002",
+  empty:
+    "\u5f53\u524d\u8fd8\u6ca1\u6709\u8bbf\u8c08\u8bb0\u5f55\uff0c\u8bf7\u5148\u751f\u6210\u5206\u4eab\u94fe\u63a5\u5e76\u9080\u8bf7\u53d7\u8bbf\u8005\u8fdb\u5165\u3002",
 };
 
 export default async function ProjectAnalysisPage({ params }: AnalysisPageProps) {
@@ -49,14 +53,14 @@ export default async function ProjectAnalysisPage({ params }: AnalysisPageProps)
 
   return (
     <div className="page-section stack-gap">
-      <section className="hero-panel hero-left">
-        <div className="row-between wrap-row">
-          <div>
+      <section className="hero-panel hero-left apple-page-hero analysis-page-hero">
+        <div className="row-between wrap-row workbench-hero-head">
+          <div className="workbench-hero-copy analysis-page-copy">
             <span className="badge-chip">{text.badge}</span>
-            <h1>{analysis.project.name}</h1>
+            <h1 className="wrap-anywhere">{analysis.project.name}</h1>
             <p>{text.subtitle}</p>
           </div>
-          <div className="hero-actions wrap-row">
+          <div className="hero-actions wrap-row workbench-hero-actions">
             <a className="ghost-button action-ghost-button" href={`/api/projects/${analysis.project.id}/export?format=csv`}>
               {text.exportCsv}
             </a>
@@ -68,41 +72,54 @@ export default async function ProjectAnalysisPage({ params }: AnalysisPageProps)
         </div>
       </section>
 
-      <section className="metric-grid metrics-grid-compact">
-        <article className="stat-card metrics-stat-card">
-          <span className="stat-label">{text.started}</span>
-          <strong>{analysis.metrics.startedCount}</strong>
-        </article>
-        <article className="stat-card metrics-stat-card">
-          <span className="stat-label">{text.completed}</span>
-          <strong>{analysis.metrics.completedCount}</strong>
-        </article>
-        <article className="stat-card metrics-stat-card">
-          <span className="stat-label">{text.rate}</span>
-          <strong>{analysis.metrics.completionRate}%</strong>
-        </article>
-        <article className="stat-card metrics-stat-card">
-          <span className="stat-label">{text.avgMinutes}</span>
-          <strong>{analysis.metrics.averageMinutes}分钟</strong>
-        </article>
-        <article className="stat-card metrics-stat-card">
-          <span className="stat-label">{text.avgTurns}</span>
-          <strong>{analysis.metrics.averageTurns}</strong>
-        </article>
-        <article className="stat-card metrics-stat-card">
-          <span className="stat-label">{text.latest}</span>
-          <strong>{analysis.latestSnapshot ? formatDateTime(analysis.latestSnapshot.createdAt) : text.none}</strong>
-        </article>
+      <section className="section-card stack-gap workbench-panel">
+        <div className="section-heading compact-heading workbench-panel-head">
+          <div className="workbench-panel-copy">
+            <div className="section-kicker">{text.badge}</div>
+            <h2>{text.overviewTitle}</h2>
+            <p>{analysis.project.objective}</p>
+          </div>
+          <Link className="ghost-button action-ghost-button workbench-panel-action" href={`/projects/${analysis.project.id}/share`}>
+            {text.manageShare}
+          </Link>
+        </div>
+
+        <div className="workbench-metrics-strip">
+          <article className="workbench-metric">
+            <span>{text.started}</span>
+            <strong>{analysis.metrics.startedCount}</strong>
+          </article>
+          <article className="workbench-metric">
+            <span>{text.completed}</span>
+            <strong>{analysis.metrics.completedCount}</strong>
+          </article>
+          <article className="workbench-metric">
+            <span>{text.rate}</span>
+            <strong>{analysis.metrics.completionRate}%</strong>
+          </article>
+          <article className="workbench-metric">
+            <span>{text.avgMinutes}</span>
+            <strong>{analysis.metrics.averageMinutes}\u5206\u949f</strong>
+          </article>
+          <article className="workbench-metric">
+            <span>{text.avgTurns}</span>
+            <strong>{analysis.metrics.averageTurns}</strong>
+          </article>
+          <article className="workbench-metric">
+            <span>{text.latest}</span>
+            <strong>{analysis.latestSnapshot ? formatDateTime(analysis.latestSnapshot.createdAt) : text.none}</strong>
+          </article>
+        </div>
       </section>
 
-      <section className="section-card stack-gap">
-        <div className="section-heading compact-heading">
-          <div>
-            <span className="badge-chip">{text.recordsBadge}</span>
+      <section className="section-card stack-gap workbench-panel">
+        <div className="section-heading compact-heading workbench-panel-head">
+          <div className="workbench-panel-copy">
+            <div className="section-kicker">{text.recordsBadge}</div>
             <h2>{text.recordsTitle}</h2>
             <p>{text.recordsDesc}</p>
           </div>
-          <Link className="ghost-button action-ghost-button" href={`/projects/${analysis.project.id}/share`}>
+          <Link className="ghost-button action-ghost-button workbench-panel-action" href={`/projects/${analysis.project.id}/share`}>
             {text.manageShare}
           </Link>
         </div>
@@ -114,7 +131,7 @@ export default async function ProjectAnalysisPage({ params }: AnalysisPageProps)
 
               return (
                 <article className="session-card analysis-session-card" key={session.id}>
-                  <div className="row-between wrap-row analysis-session-head">
+                  <div className="row-between wrap-row analysis-session-head workbench-session-card-head">
                     <div>
                       <div className="tag-row">
                         <span
@@ -139,7 +156,7 @@ export default async function ProjectAnalysisPage({ params }: AnalysisPageProps)
                           {text.turns} {session.turns.length}
                         </span>
                       </div>
-                      <h3 className="analysis-session-title">{session.respondentName || text.anonymous}</h3>
+                      <h3 className="analysis-session-title workbench-session-title">{session.respondentName || text.anonymous}</h3>
                     </div>
                   </div>
 
@@ -162,7 +179,7 @@ export default async function ProjectAnalysisPage({ params }: AnalysisPageProps)
                   </section>
 
                   {session.tags.length ? (
-                    <div className="tag-row analysis-session-tags">
+                    <div className="tag-row analysis-session-tags workbench-session-tags-footer">
                       {session.tags.map((tag) => (
                         <span className="tiny-pill" key={tag}>
                           {tag}

@@ -7,8 +7,11 @@ import { ModalPortal } from "@/components/modal-portal";
 type DialogModalProps = {
   ariaDescribedBy?: string;
   ariaLabelledBy: string;
+  backdropClassName?: string;
   children: ReactNode;
   className?: string;
+  contentRef?: (node: HTMLDivElement | null) => void;
+  dataState?: string;
   onClose: () => void;
 };
 
@@ -28,7 +31,16 @@ function getFocusableElements(container: HTMLElement) {
   });
 }
 
-export function DialogModal({ ariaDescribedBy, ariaLabelledBy, children, className = "", onClose }: DialogModalProps) {
+export function DialogModal({
+  ariaDescribedBy,
+  ariaLabelledBy,
+  backdropClassName = "",
+  children,
+  className = "",
+  contentRef,
+  dataState,
+  onClose,
+}: DialogModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -95,15 +107,24 @@ export function DialogModal({ ariaDescribedBy, ariaLabelledBy, children, classNa
 
   return (
     <ModalPortal>
-      <div className="modal-backdrop" onClick={onClose}>
+      <div className={`modal-backdrop ${backdropClassName}`.trim()} data-state={dataState} onClick={onClose}>
         <div
           aria-describedby={ariaDescribedBy}
           aria-labelledby={ariaLabelledBy}
           aria-modal="true"
           className={`modal-card ${className}`.trim()}
+          data-state={dataState}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={handleKeyDown}
-          ref={dialogRef}
+          ref={(node) => {
+            dialogRef.current = node;
+
+            if (!contentRef) {
+              return;
+            }
+
+            contentRef(node);
+          }}
           role="dialog"
           tabIndex={-1}
         >

@@ -5,8 +5,9 @@ import { useMemo, useSyncExternalStore } from "react";
 import { DEFAULT_THEME, getNextThemeMode, resolveThemeMode, THEME_STORAGE_KEY, type ThemeMode } from "@/lib/theme";
 
 type ThemeTogglePillProps = {
-  name: string;
-  roleLabel: string;
+  compact?: boolean;
+  name?: string;
+  roleLabel?: string;
 };
 
 const THEME_CHANGE_EVENT = "grassroots-theme-change";
@@ -34,8 +35,10 @@ function getThemeSnapshot(): ThemeMode {
   return resolveThemeMode(document.documentElement.dataset.theme);
 }
 
-export function ThemeTogglePill({ name, roleLabel }: ThemeTogglePillProps) {
+export function ThemeTogglePill({ compact = false, name, roleLabel }: ThemeTogglePillProps) {
   const theme = useSyncExternalStore(subscribeToTheme, getThemeSnapshot, () => DEFAULT_THEME);
+  const safeName = name ?? "\u4e3b\u9898";
+  const safeRoleLabel = roleLabel ?? "\u754c\u9762\u6a21\u5f0f";
 
   const nextThemeLabel = useMemo(
     () =>
@@ -59,6 +62,21 @@ export function ThemeTogglePill({ name, roleLabel }: ThemeTogglePillProps) {
     window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
   };
 
+  if (compact) {
+    return (
+      <button
+        aria-label={nextThemeLabel}
+        className="ghost-button theme-toggle-compact"
+        onClick={toggleTheme}
+        title={nextThemeLabel}
+        type="button"
+      >
+        <Icon aria-hidden="true" size={16} strokeWidth={2.2} />
+        <span className="sr-only">{nextThemeLabel}</span>
+      </button>
+    );
+  }
+
   return (
     <button
       aria-label={nextThemeLabel}
@@ -71,8 +89,8 @@ export function ThemeTogglePill({ name, roleLabel }: ThemeTogglePillProps) {
         <Icon size={14} strokeWidth={2.2} />
       </span>
       <span className="user-pill-copy">
-        <strong>{name}</strong>
-        <small>{`${roleLabel} \u00b7 ${modeLabel}`}</small>
+        <strong>{safeName}</strong>
+        <small>{`${safeRoleLabel} \u00b7 ${modeLabel}`}</small>
       </span>
     </button>
   );

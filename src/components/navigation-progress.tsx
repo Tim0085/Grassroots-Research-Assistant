@@ -1,7 +1,14 @@
-﻿"use client";
+"use client";
 
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+
+type ProjectHandoff = {
+  overlay: HTMLElement;
+  projectId: string;
+  sourcePath: string;
+  targetPath: string;
+};
 
 function isInternalNavigation(anchor: HTMLAnchorElement) {
   const rawHref = anchor.getAttribute("href");
@@ -19,10 +26,129 @@ function isInternalNavigation(anchor: HTMLAnchorElement) {
   return true;
 }
 
+function supportsMotion() {
+  return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function isProjectWorkbenchPath(pathname: string) {
+  return /^\/projects\/[^/]+$/.test(pathname) && pathname !== "/projects/new";
+}
+
+function createProjectOverlay(card: HTMLElement) {
+  const overlay = card.cloneNode(true) as HTMLElement;
+  const rect = card.getBoundingClientRect();
+
+  overlay.setAttribute("aria-hidden", "true");
+  overlay.classList.add("route-handoff-card");
+  overlay.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"));
+
+  Object.assign(overlay.style, {
+    left: `${rect.left}px`,
+    top: `${rect.top}px`,
+    width: `${rect.width}px`,
+    height: `${rect.height}px`,
+  });
+
+  return overlay;
+}
+
+async function animateProjectHandoff(handoff: ProjectHandoff) {
+  const overlay = handoff.overlay;
+
+  const target = await new Promise<HTMLElement | null>((resolve) => {
+    let frame = 0;
+
+    const findTarget = () => {
+      const nextTarget = document.querySelector<HTMLElement>(
+        `[data-project-handoff-target="${handoff.projectId}"]`,
+      );
+
+      if (nextTarget) {
+        resolve(nextTarget);
+        return;
+      }
+
+      frame += 1;
+      if (frame >= 30) {
+        resolve(null);
+        return;
+      }
+
+      window.requestAnimationFrame(findTarget);
+    };
+
+    window.requestAnimationFrame(findTarget);
+  });
+
+  if (!target || !overlay.isConnected) {
+    overlay.remove();
+    return;
+  }
+
+  const startRect = overlay.getBoundingClientRect();
+  const endRect = target.getBoundingClientRect();
+  const translateX = endRect.left - startRect.left;
+  const translateY = endRect.top - startRect.top;
+  const scaleX = endRect.width / Math.max(startRect.width, 1);
+  const scaleY = endRect.height / Math.max(startRect.height, 1);
+  const targetRadius = window.getComputedStyle(target).borderRadius;
+
+  target.dataset.handoffState = "arriving";
+
+  const overlayAnimation = overlay.animate(
+    [
+      {
+        opacity: 1,
+        transform: "translate3d(0, 0, 0) scale(1)",
+        borderRadius: overlay.style.borderRadius || targetRadius,
+      },
+      {
+        opacity: 0.18,
+        transform: `translate3d(${translateX}px, ${translateY}px, 0) scale(${scaleX}, ${scaleY})`,
+        borderRadius: targetRadius,
+      },
+    ],
+    {
+      duration: 320,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      fill: "forwards",
+    },
+  );
+
+  const targetAnimation = target.animate(
+    [
+      {
+        opacity: 0.56,
+        transform: "translate3d(0, 10px, 0) scale(0.994)",
+      },
+      {
+        opacity: 1,
+        transform: "translate3d(0, 0, 0) scale(1)",
+      },
+    ],
+    {
+      duration: 260,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      fill: "both",
+    },
+  );
+
+  await Promise.allSettled([overlayAnimation.finished, targetAnimation.finished]);
+
+  overlay.remove();
+  target.dataset.handoffState = "arrived";
+  window.setTimeout(() => {
+    if (target.dataset.handoffState === "arrived") {
+      delete target.dataset.handoffState;
+    }
+  }, 520);
+}
+
 export function NavigationProgress() {
   const pathname = usePathname();
   const firstPaintRef = useRef(true);
   const timeoutRef = useRef<number | null>(null);
+  const projectHandoffRef = useRef<ProjectHandoff | null>(null);
   const [active, setActive] = useState(false);
 
   useEffect(() => {
@@ -38,6 +164,36 @@ export function NavigationProgress() {
       }
 
       setActive(true);
+
+      const currentUrl = new URL(window.location.href);
+      const nextUrl = new URL(anchor.href, currentUrl);
+
+      projectHandoffRef.current?.overlay.remove();
+      projectHandoffRef.current = null;
+
+      if (
+        !supportsMotion() ||
+        currentUrl.pathname !== "/projects" ||
+        !isProjectWorkbenchPath(nextUrl.pathname)
+      ) {
+        return;
+      }
+
+      const card = anchor.closest<HTMLElement>("[data-project-handoff-card='true']");
+      const projectId = card?.dataset.projectHandoffId;
+      if (!card || !projectId) {
+        return;
+      }
+
+      const overlay = createProjectOverlay(card);
+      document.body.appendChild(overlay);
+
+      projectHandoffRef.current = {
+        overlay,
+        projectId,
+        sourcePath: currentUrl.pathname,
+        targetPath: nextUrl.pathname,
+      };
     };
 
     document.addEventListener("pointerdown", handlePointerDown, true);
@@ -60,6 +216,17 @@ export function NavigationProgress() {
       setActive(false);
     }, 220);
 
+    const pendingHandoff = projectHandoffRef.current;
+    if (pendingHandoff) {
+      if (pendingHandoff.targetPath === pathname && supportsMotion()) {
+        void animateProjectHandoff(pendingHandoff);
+      } else {
+        pendingHandoff.overlay.remove();
+      }
+
+      projectHandoffRef.current = null;
+    }
+
     return () => {
       if (timeoutRef.current) {
         window.clearTimeout(timeoutRef.current);
@@ -78,6 +245,13 @@ export function NavigationProgress() {
       window.clearTimeout(hardStop);
     };
   }, [active]);
+
+  useEffect(() => {
+    return () => {
+      projectHandoffRef.current?.overlay.remove();
+      projectHandoffRef.current = null;
+    };
+  }, []);
 
   return <div aria-hidden="true" className={`route-progress ${active ? "active" : ""}`} />;
 }

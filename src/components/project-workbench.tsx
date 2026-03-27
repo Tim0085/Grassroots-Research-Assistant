@@ -73,6 +73,7 @@ type ProjectWorkbenchProps = {
 type SessionFilter = "ALL" | "COMPLETED" | "ACTIVE";
 type WorkbenchView = "SETUP" | "SESSIONS" | "SHARE_REPORT";
 type WorkbenchSuccessModal = null | "draft-saved" | "project-published";
+type InspectorPhase = "idle" | "opening" | "open" | "closing";
 
 const text = {
   workspaceBadge: "\u9879\u76ee\u5de5\u4f5c\u53f0",
@@ -135,6 +136,11 @@ const text = {
   respondentInfo: "\u53d7\u8bbf\u8005\u4fe1\u606f",
   respondentEmpty: "\u672a\u586b\u5199\u53d7\u8bbf\u8005\u57fa\u7840\u4fe1\u606f\u3002",
   content: "\u8bbf\u8c08\u5185\u5bb9",
+  objective: "\u7814\u7a76\u76ee\u6807",
+  workspace: "\u5de5\u4f5c\u7a7a\u95f4",
+  projectStatus: "\u9879\u76ee\u72b6\u6001",
+  liveSessions: "\u8fdb\u884c\u4e2d\u4f1a\u8bdd",
+  totalSessions: "\u7d2f\u8ba1\u4f1a\u8bdd",
   mainPrompt: "\u4e3b\u95ee\u9898",
   followUp: "AI \u8ffd\u95ee",
   exportExcel: "\u5bfc\u51fa Excel",
@@ -164,6 +170,10 @@ function durationMinutes(startedAt: string, endedAt: string | null) {
   return `${Math.max(1, Math.round(diff / 60000))} \u5206\u949f`;
 }
 
+function supportsWorkbenchMotion() {
+  return typeof window !== "undefined" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 export function ProjectWorkbench({
   projectId,
   projectName,
@@ -190,11 +200,14 @@ export function ProjectWorkbench({
   const [filter, setFilter] = useState<SessionFilter>("ALL");
   const [view, setView] = useState<WorkbenchView>(status === "DRAFT" ? "SETUP" : "SESSIONS");
   const [selectedSession, setSelectedSession] = useState<SessionItem | null>(null);
+  const [inspectorPhase, setInspectorPhase] = useState<InspectorPhase>("idle");
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<"excel" | "json" | null>(null);
   const [successModal, setSuccessModal] = useState<WorkbenchSuccessModal>(null);
+  const activePanelRef = useRef<HTMLDivElement | null>(null);
+  const sessionDetailCardRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<Record<WorkbenchView, HTMLButtonElement | null>>({
     SETUP: null,
     SESSIONS: null,
@@ -209,6 +222,94 @@ export function ProjectWorkbench({
     setSuccessModal(initialSuccessFlash);
     router.replace(pathname, { scroll: false });
   }, [initialSuccessFlash, pathname, router]);
+
+  useEffect(() => {
+    if (!selectedSession) {
+      setInspectorPhase("idle");
+    }
+  }, [selectedSession]);
+
+  useEffect(() => {
+    const panel = activePanelRef.current;
+    if (!panel || !supportsWorkbenchMotion()) {
+      return;
+    }
+
+    const animation = panel.animate(
+      [
+        {
+          opacity: 0.42,
+          transform: "translate3d(0, 10px, 0) scale(0.996)",
+        },
+        {
+          opacity: 1,
+          transform: "translate3d(0, 0, 0) scale(1)",
+        },
+      ],
+      {
+        duration: 220,
+        easing: "cubic-bezier(0.2, 0.9, 0.2, 1)",
+        fill: "both",
+      },
+    );
+
+    return () => {
+      animation.cancel();
+    };
+  }, [view]);
+
+  useEffect(() => {
+    if (!selectedSession || inspectorPhase !== "opening") {
+      return;
+    }
+
+    const inspector = sessionDetailCardRef.current;
+    const source = document.querySelector<HTMLElement>(`[data-session-card-id="${selectedSession.id}"]`);
+
+    if (!inspector || !source || !supportsWorkbenchMotion()) {
+      setInspectorPhase("open");
+      return;
+    }
+
+    const sourceRect = source.getBoundingClientRect();
+    const inspectorRect = inspector.getBoundingClientRect();
+    const translateX = sourceRect.left - inspectorRect.left;
+    const translateY = sourceRect.top - inspectorRect.top;
+    const scaleX = sourceRect.width / Math.max(inspectorRect.width, 1);
+    const scaleY = sourceRect.height / Math.max(inspectorRect.height, 1);
+    let cancelled = false;
+
+    const animation = inspector.animate(
+      [
+        {
+          opacity: 0.82,
+          transform: `translate3d(${translateX}px, ${translateY}px, 0) scale(${scaleX}, ${scaleY})`,
+        },
+        {
+          opacity: 1,
+          transform: "translate3d(0, 0, 0) scale(1)",
+        },
+      ],
+      {
+        duration: 300,
+        easing: "cubic-bezier(0.2, 0.9, 0.2, 1)",
+        fill: "both",
+      },
+    );
+
+    animation.finished
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) {
+          setInspectorPhase("open");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      animation.cancel();
+    };
+  }, [inspectorPhase, selectedSession]);
 
   const filteredSessions = useMemo(() => {
     if (filter === "ALL") return sessions;
@@ -307,6 +408,60 @@ export function ProjectWorkbench({
     }
   }
 
+  function openSessionInspector(session: SessionItem) {
+    setSelectedSession(session);
+    setInspectorPhase("opening");
+  }
+
+  function closeSessionInspector() {
+    if (!selectedSession || inspectorPhase === "closing") {
+      return;
+    }
+
+    const inspector = sessionDetailCardRef.current;
+    const source = document.querySelector<HTMLElement>(`[data-session-card-id="${selectedSession.id}"]`);
+
+    if (!inspector || !source || !supportsWorkbenchMotion()) {
+      setSelectedSession(null);
+      setInspectorPhase("idle");
+      return;
+    }
+
+    setInspectorPhase("closing");
+
+    const sourceRect = source.getBoundingClientRect();
+    const inspectorRect = inspector.getBoundingClientRect();
+    const translateX = sourceRect.left - inspectorRect.left;
+    const translateY = sourceRect.top - inspectorRect.top;
+    const scaleX = sourceRect.width / Math.max(inspectorRect.width, 1);
+    const scaleY = sourceRect.height / Math.max(inspectorRect.height, 1);
+
+    const animation = inspector.animate(
+      [
+        {
+          opacity: 1,
+          transform: "translate3d(0, 0, 0) scale(1)",
+        },
+        {
+          opacity: 0.22,
+          transform: `translate3d(${translateX}px, ${translateY}px, 0) scale(${scaleX}, ${scaleY})`,
+        },
+      ],
+      {
+        duration: 260,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        fill: "both",
+      },
+    );
+
+    animation.finished
+      .catch(() => undefined)
+      .finally(() => {
+        setSelectedSession(null);
+        setInspectorPhase("idle");
+      });
+  }
+
   async function copyShareLink(code: string) {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/i/${code}`);
@@ -374,14 +529,28 @@ export function ProjectWorkbench({
 
   return (
     <div className="page-section stack-gap">
-      <section className="hero-panel hero-left workbench-hero">
-        <div className="row-between wrap-row hero-head">
-          <div>
+      <section className="hero-panel hero-left apple-page-hero workbench-hero">
+        <div className="row-between wrap-row hero-head workbench-hero-head">
+          <div className="workbench-hero-copy" data-project-handoff-target={projectId}>
             <div className="section-kicker">{text.workspaceBadge}</div>
-            <h1 className="wrap-anywhere">{projectName}</h1>
-            <p className="hero-meta wrap-anywhere">{`工作空间：${workspaceName} · ${text.createdBy}${createdByName} · ${text.updatedAt} ${formatDateTime(updatedAt)} · ${status === "PUBLISHED" ? text.published : text.draft}`}</p>
+            <div className="tag-row workbench-hero-tags">
+              <span
+                className={`status-pill ${status === "PUBLISHED" ? "success" : "warning"}`}
+                data-project-transition-status={projectId}
+              >
+                {status === "PUBLISHED" ? text.published : text.draft}
+              </span>
+              <span className="tiny-pill">{`${text.workspace} · ${workspaceName}`}</span>
+            </div>
+            <h1 className="wrap-anywhere" data-project-transition-title={projectId}>
+              {projectName}
+            </h1>
+            <p className="workbench-hero-objective wrap-anywhere" data-project-transition-summary={projectId}>
+              {initialEditorState.objective}
+            </p>
+            <p className="hero-meta wrap-anywhere">{`${text.createdBy}${createdByName} · ${text.updatedAt} ${formatDateTime(updatedAt)} · ${text.liveSessions} ${activeSessionCount} · ${text.totalSessions} ${sessions.length}`}</p>
           </div>
-          <div className="hero-actions wrap-row">
+          <div className="hero-actions wrap-row workbench-hero-actions">
             <Link className="ghost-button action-ghost-button" href={`/projects/${projectId}/share`}>
               {text.share}
             </Link>
@@ -438,6 +607,11 @@ export function ProjectWorkbench({
           className="workbench-tabpanel"
           hidden={view !== "SETUP"}
           id={tabs[0].panelId}
+          ref={(node) => {
+            if (view === "SETUP") {
+              activePanelRef.current = node;
+            }
+          }}
           role="tabpanel"
           tabIndex={view === "SETUP" ? 0 : -1}
         >
@@ -459,6 +633,11 @@ export function ProjectWorkbench({
           className="workbench-tabpanel"
           hidden={view !== "SESSIONS"}
           id={tabs[1].panelId}
+          ref={(node) => {
+            if (view === "SESSIONS") {
+              activePanelRef.current = node;
+            }
+          }}
           role="tabpanel"
           tabIndex={view === "SESSIONS" ? 0 : -1}
         >
@@ -487,8 +666,8 @@ export function ProjectWorkbench({
             <div className="stack-gap small-gap">
               {filteredSessions.length ? (
                 filteredSessions.map((session) => (
-                  <article className="session-card" key={session.id}>
-                    <div className="row-between wrap-row">
+                  <article className="session-card workbench-session-card" data-session-card-id={session.id} key={session.id}>
+                    <div className="row-between wrap-row workbench-session-card-head">
                       <div>
                         <div className="tag-row">
                           <span
@@ -498,11 +677,11 @@ export function ProjectWorkbench({
                           </span>
                           <span className="tiny-pill">{`${text.turns} ${session.turns.length}`}</span>
                         </div>
-                        <h3 style={{ marginTop: 12 }}>{session.respondentName || text.anonymous}</h3>
-                        <p className="helper-text">{`${text.startedAt} ${formatDateTime(session.startedAt)} · ${text.duration} ${durationMinutes(session.startedAt, session.endedAt)}`}</p>
+                        <h3 className="workbench-session-title">{session.respondentName || text.anonymous}</h3>
+                        <p className="helper-text wrap-anywhere">{`${text.startedAt} ${formatDateTime(session.startedAt)} · ${text.duration} ${durationMinutes(session.startedAt, session.endedAt)}`}</p>
                       </div>
                       <div className="inline-actions wrap-row">
-                        <button className="ghost-button" onClick={() => setSelectedSession(session)} type="button">
+                        <button className="ghost-button" onClick={() => openSessionInspector(session)} type="button">
                           <Eye size={16} />
                           {text.view}
                         </button>
@@ -517,11 +696,11 @@ export function ProjectWorkbench({
                         </button>
                       </div>
                     </div>
-                    <p className="helper-text" style={{ marginTop: 12 }}>
+                    <p className="helper-text workbench-session-summary">
                       {session.summaryText || text.noSummary}
                     </p>
                     {session.tags.length ? (
-                      <div className="tag-row" style={{ marginTop: 12 }}>
+                      <div className="tag-row workbench-session-tags-footer">
                         {session.tags.map((tag) => (
                           <span className="tiny-pill" key={tag}>
                             {tag}
@@ -546,12 +725,17 @@ export function ProjectWorkbench({
           className="workbench-tabpanel workbench-share-report-panel"
           hidden={view !== "SHARE_REPORT"}
           id={tabs[2].panelId}
+          ref={(node) => {
+            if (view === "SHARE_REPORT") {
+              activePanelRef.current = node;
+            }
+          }}
           role="tabpanel"
           tabIndex={view === "SHARE_REPORT" ? 0 : -1}
         >
           {view === "SHARE_REPORT" ? (
           <>
-            <section className="section-card stack-gap workbench-panel workbench-story-section workbench-overview-section">
+            <section className="section-card stack-gap workbench-panel workbench-overview-section">
               <div className="section-heading compact-heading workbench-panel-head">
                 <div className="workbench-panel-copy">
                   <div className="section-kicker">{text.metricsBadge}</div>
@@ -582,7 +766,7 @@ export function ProjectWorkbench({
               </div>
             </section>
 
-            <section className="section-card stack-gap workbench-panel workbench-story-section workbench-share-section">
+            <section className="section-card stack-gap workbench-panel workbench-share-section">
               <div className="section-heading compact-heading workbench-panel-head">
                 <div className="workbench-panel-copy">
                   <div className="section-kicker">{text.shareBadge}</div>
@@ -612,13 +796,13 @@ export function ProjectWorkbench({
                   ))}
                 </div>
               ) : (
-                <div className="empty-state-panel subtle-empty">
+                <div className="empty-state-panel subtle-empty workbench-empty-panel">
                   <p>{status === "PUBLISHED" ? text.shareEmptyPublished : text.shareEmptyDraft}</p>
                 </div>
               )}
             </section>
 
-            <section className="section-card stack-gap workbench-panel workbench-story-section workbench-report-section">
+            <section className="section-card stack-gap workbench-panel workbench-report-section">
               <div className="section-heading compact-heading workbench-panel-head">
                 <div className="workbench-panel-copy">
                   <div className="section-kicker">{text.reportBadge}</div>
@@ -645,7 +829,7 @@ export function ProjectWorkbench({
                   </div>
                 </div>
               ) : (
-                <div className="empty-state-panel subtle-empty">
+                <div className="empty-state-panel subtle-empty workbench-empty-panel">
                   <p>{text.reportEmpty}</p>
                 </div>
               )}
@@ -659,8 +843,13 @@ export function ProjectWorkbench({
         <DialogModal
           ariaDescribedBy={sessionDetailDescId}
           ariaLabelledBy={sessionDetailTitleId}
+          backdropClassName="session-detail-backdrop"
           className="wide-modal session-detail-modal"
-          onClose={() => setSelectedSession(null)}
+          contentRef={(node) => {
+            sessionDetailCardRef.current = node;
+          }}
+          dataState={inspectorPhase}
+          onClose={closeSessionInspector}
         >
           <div className="section-heading">
             <div>
@@ -713,12 +902,7 @@ export function ProjectWorkbench({
 
           <div className="editor-footer wrap-row session-detail-actions">
             <div className="session-detail-action-group">
-              <button
-                className="secondary-button"
-                disabled={exportingFormat !== null}
-                onClick={() => exportSession("excel")}
-                type="button"
-              >
+              <button className="secondary-button" disabled={exportingFormat !== null} onClick={() => exportSession("excel")} type="button">
                 <FileDown size={16} />
                 {exportingFormat === "excel" ? text.exporting : text.exportExcel}
               </button>
@@ -732,7 +916,7 @@ export function ProjectWorkbench({
                 {exportingFormat === "json" ? text.exporting : text.exportJson}
               </button>
             </div>
-            <button className="ghost-button session-detail-close" onClick={() => setSelectedSession(null)} type="button">
+            <button className="ghost-button session-detail-close" onClick={closeSessionInspector} type="button">
               {text.close}
             </button>
           </div>

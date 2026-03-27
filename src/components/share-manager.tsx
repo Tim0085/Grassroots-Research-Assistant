@@ -68,6 +68,9 @@ const text = {
   confirmDelete: "\u786e\u8ba4\u5220\u9664",
   deletingNow: "\u6b63\u5728\u5220\u9664...",
   noDeleteLink: "\u672a\u627e\u5230\u8981\u5220\u9664\u7684\u5206\u4eab\u94fe\u63a5\u3002",
+  save: "\u4fdd\u5b58\u4fee\u6539",
+  saved: "\u5df2\u4fdd\u5b58",
+  saving: "\u4fdd\u5b58\u4e2d...",
 };
 
 export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }: ShareManagerProps) {
@@ -79,6 +82,19 @@ export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }:
   const [confirmingLinkId, setConfirmingLinkId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, { label: string; expiresAt: string; maxSessions: string }>>(
+    () =>
+      Object.fromEntries(
+        initialLinks.map((link) => [
+          link.id,
+          {
+            label: link.label ?? "",
+            expiresAt: link.expiresAt ?? "",
+            maxSessions: link.maxSessions?.toString() ?? "",
+          },
+        ]),
+      ),
+  );
   const [createForm, setCreateForm] = useState({
     label: "",
     expiresAt: "",
@@ -113,6 +129,14 @@ export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }:
       }
 
       setLinks((current) => [data.shareLink!, ...current]);
+      setDrafts((current) => ({
+        ...current,
+        [data.shareLink!.id]: {
+          label: data.shareLink!.label ?? "",
+          expiresAt: data.shareLink!.expiresAt ?? "",
+          maxSessions: data.shareLink!.maxSessions?.toString() ?? "",
+        },
+      }));
       setCreateForm({ label: "", expiresAt: "", maxSessions: "" });
     } catch {
       setError(text.networkFailed);
@@ -151,6 +175,14 @@ export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }:
       }
 
       setLinks((current) => current.map((item) => (item.id === id ? data.shareLink! : item)));
+      setDrafts((current) => ({
+        ...current,
+        [id]: {
+          label: data.shareLink!.label ?? "",
+          expiresAt: data.shareLink!.expiresAt ?? "",
+          maxSessions: data.shareLink!.maxSessions?.toString() ?? "",
+        },
+      }));
     } catch {
       setError(text.networkFailed);
     } finally {
@@ -180,6 +212,11 @@ export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }:
       }
 
       setLinks((current) => current.filter((item) => item.id !== confirmingLink.id));
+      setDrafts((current) => {
+        const next = { ...current };
+        delete next[confirmingLink.id];
+        return next;
+      });
       setConfirmingLinkId(null);
     } catch {
       setError(text.networkFailed);
@@ -201,7 +238,7 @@ export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }:
 
   return (
     <div className="stack-gap">
-      <section className="section-card stack-gap">
+      <section className="section-card stack-gap workbench-panel">
         <div className="section-heading compact-heading">
           <div>
             <span className="badge-chip">{text.createBadge}</span>
@@ -238,8 +275,10 @@ export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }:
               <span className="form-label">{text.maxSessions}</span>
               <input
                 className="text-input"
+                inputMode="numeric"
                 onChange={(event) => setCreateForm((current) => ({ ...current, maxSessions: event.target.value }))}
                 placeholder={text.maxPlaceholder}
+                type="number"
                 value={createForm.maxSessions}
               />
             </label>
@@ -258,7 +297,7 @@ export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }:
       {error ? <p className="helper-text danger-text wrap-anywhere" role="alert">{error}</p> : null}
       {notice ? <p className="helper-text success-text wrap-anywhere" role="status">{notice}</p> : null}
 
-      <section className="section-card stack-gap">
+      <section className="section-card stack-gap workbench-panel">
         <div className="section-heading compact-heading">
           <div>
             <span className="badge-chip">{text.listBadge}</span>
@@ -270,7 +309,7 @@ export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }:
         <div className="stack-gap small-gap">
           {links.length ? (
             links.map((link) => (
-              <article className="mini-card stack-gap" key={link.id}>
+              <article className="mini-card stack-gap share-manager-item" key={link.id}>
                 <div className="row-between wrap-row">
                   <div>
                     <div className="tag-row">
@@ -295,21 +334,85 @@ export function ShareManager({ projectId, projectStatus, appUrl, initialLinks }:
                 <div className="form-grid three-columns">
                   <label className="form-field">
                     <span className="form-label">{text.label}</span>
-                    <input className="text-input" defaultValue={link.label ?? ""} onBlur={(event) => updateLink(link.id, { label: event.target.value || null })} />
+                    <input
+                      className="text-input"
+                      onChange={(event) =>
+                        setDrafts((current) => ({
+                          ...current,
+                          [link.id]: {
+                            label: event.target.value,
+                            expiresAt: current[link.id]?.expiresAt ?? "",
+                            maxSessions: current[link.id]?.maxSessions ?? "",
+                          },
+                        }))
+                      }
+                      value={drafts[link.id]?.label ?? ""}
+                    />
                   </label>
                   <label className="form-field">
                     <span className="form-label">{text.expiresAt}</span>
-                    <input className="text-input" defaultValue={link.expiresAt ?? ""} onBlur={(event) => updateLink(link.id, { expiresAt: event.target.value || null })} type="datetime-local" />
+                    <input
+                      className="text-input"
+                      onChange={(event) =>
+                        setDrafts((current) => ({
+                          ...current,
+                          [link.id]: {
+                            label: current[link.id]?.label ?? "",
+                            expiresAt: event.target.value,
+                            maxSessions: current[link.id]?.maxSessions ?? "",
+                          },
+                        }))
+                      }
+                      type="datetime-local"
+                      value={drafts[link.id]?.expiresAt ?? ""}
+                    />
                   </label>
                   <label className="form-field">
                     <span className="form-label">{text.maxSessions}</span>
-                    <input className="text-input" defaultValue={link.maxSessions ?? ""} onBlur={(event) => updateLink(link.id, { maxSessions: event.target.value ? Number(event.target.value) : null })} />
+                    <input
+                      className="text-input"
+                      onChange={(event) =>
+                        setDrafts((current) => ({
+                          ...current,
+                          [link.id]: {
+                            label: current[link.id]?.label ?? "",
+                            expiresAt: current[link.id]?.expiresAt ?? "",
+                            maxSessions: event.target.value,
+                          },
+                        }))
+                      }
+                      value={drafts[link.id]?.maxSessions ?? ""}
+                      type="number"
+                    />
                   </label>
                 </div>
 
                 <div className="editor-footer">
                   <span className="helper-text wrap-anywhere">{link.isActive ? text.disableHint : link.sessionsCount > 0 ? text.deleteBlockedHint : text.deleteHint}</span>
                   <div className="action-row wrap-row">
+                    <button
+                      className="secondary-button"
+                      disabled={
+                        pending ||
+                        (
+                          (drafts[link.id]?.label ?? "") === (link.label ?? "") &&
+                          (drafts[link.id]?.expiresAt ?? "") === (link.expiresAt ?? "") &&
+                          (drafts[link.id]?.maxSessions ?? "") === (link.maxSessions?.toString() ?? "")
+                        )
+                      }
+                      onClick={() =>
+                        updateLink(link.id, {
+                          label: (drafts[link.id]?.label ?? "").trim() || null,
+                          expiresAt: (drafts[link.id]?.expiresAt ?? "").trim() || null,
+                          maxSessions: (drafts[link.id]?.maxSessions ?? "").trim()
+                            ? Number(drafts[link.id]?.maxSessions ?? "")
+                            : null,
+                        })
+                      }
+                      type="button"
+                    >
+                      {pending ? text.saving : text.save}
+                    </button>
                     <button className={link.isActive ? "ghost-button danger-ghost" : "secondary-button"} onClick={() => updateLink(link.id, { isActive: !link.isActive })} type="button">
                       {link.isActive ? text.disable : text.enable}
                     </button>

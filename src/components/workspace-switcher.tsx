@@ -16,21 +16,28 @@ type WorkspaceSwitcherProps = {
   workspaces: WorkspaceOption[];
   activeValue: string | null;
   isAdmin: boolean;
+  variant?: "default" | "toolbar";
 };
 
 const text = {
-  label: "工作空间",
-  all: "全部工作空间",
-  none: "未加入工作空间",
-  archived: "已归档",
-  failed: "切换工作空间失败，请稍后重试。",
+  label: "\u5de5\u4f5c\u7a7a\u95f4",
+  all: "\u5168\u90e8\u5de5\u4f5c\u7a7a\u95f4",
+  none: "\u672a\u52a0\u5165\u5de5\u4f5c\u7a7a\u95f4",
+  archived: "\u5df2\u5f52\u6863",
+  failed: "\u5207\u6362\u5de5\u4f5c\u7a7a\u95f4\u5931\u8d25\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\u3002",
 };
 
-export function WorkspaceSwitcher({ workspaces, activeValue, isAdmin }: WorkspaceSwitcherProps) {
+export function WorkspaceSwitcher({
+  workspaces,
+  activeValue,
+  isAdmin,
+  variant = "default",
+}: WorkspaceSwitcherProps) {
   const router = useRouter();
   const [value, setValue] = useState(activeValue ?? (isAdmin ? ALL_WORKSPACES_VALUE : ""));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const isToolbar = variant === "toolbar";
 
   async function handleChange(nextValue: string) {
     setValue(nextValue);
@@ -59,13 +66,13 @@ export function WorkspaceSwitcher({ workspaces, activeValue, isAdmin }: Workspac
   }
 
   return (
-    <div className="workspace-switcher-shell">
-      <label className="workspace-switcher-label" htmlFor="workspace-switcher">
+    <div className={`workspace-switcher-shell${isToolbar ? " workspace-switcher-toolbar" : ""}`}>
+      <label className={isToolbar ? "sr-only" : "workspace-switcher-label"} htmlFor="workspace-switcher">
         {text.label}
       </label>
       <select
         aria-label={text.label}
-        className="select-input workspace-switcher-select"
+        className={`select-input workspace-switcher-select${isToolbar ? " workspace-switcher-select-toolbar" : ""}`}
         disabled={pending || (!isAdmin && workspaces.length <= 1)}
         id="workspace-switcher"
         onChange={(event) => void handleChange(event.target.value)}
@@ -76,7 +83,7 @@ export function WorkspaceSwitcher({ workspaces, activeValue, isAdmin }: Workspac
         {!workspaces.length && !isAdmin ? <option value="">{text.none}</option> : null}
         {workspaces.map((workspace) => (
           <option key={workspace.id} value={workspace.id}>
-            {workspace.archivedAt ? `${workspace.name} · ${text.archived}` : workspace.name}
+            {workspace.archivedAt ? `${workspace.name} \u00b7 ${text.archived}` : workspace.name}
           </option>
         ))}
       </select>
